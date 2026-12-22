@@ -273,3 +273,21 @@ def test_dump_and_load_keep_state_and_undo_history():
     copy.undo()
     copy.undo()
     assert copy.count == (1, 0) and copy.bases == [False] * 3  # history came along
+
+
+def test_each_pitch_keeps_its_own_pitcher_and_batter(tmp_path, monkeypatch):
+    """Changing the batter must not rename earlier pitches; the outcome belongs to whoever put the ball in play."""
+    from fastapi.testclient import TestClient
+    import velopath.server as server
+    monkeypatch.setattr(server, "GAMES_DIR", str(tmp_path))
+    client = TestClient(server.app)
+    gid = client.post("/api/games", json={}).json()["id"]
+    for kind, batter in (("ball", "Asha"), ("in_play", "Asha")):
+        client.post(f"/api/games/{gid}/pitch", json={"kind": kind, "pitcher": "Ravi", "batter": batter})
+    client.post(f"/api/games/{gid}/play", json={"outcome": "single"})
+    log = client.post(f"/api/games/{gid}/pitch", json={"kind": "strike", "pitcher": "Ravi", "batter": "Kiran"}).json()["log"]
+    assert [(e["kind"], e["pitcher"], e["batter"]) for e in log] == [
+        ("ball", "Ravi", "Asha"), ("in_play", "Ravi", "Asha"), ("single", "Ravi", "Asha"), ("strike", "Ravi", "Kiran")]
+    rows = client.get(f"/api/games/{gid}/export.csv").text.splitlines()
+    assert rows[0].endswith("mph,source,pitcher,batter") and rows[-1].endswith("Ravi,Kiran")
+    assert client.post(f"/api/games/{gid}/pitch", json={"kind": "ball", "batter": "x" * 41}).status_code == 422

@@ -51,7 +51,7 @@ class Game:
 
     # ---- actions ----
     def pitch(self, kind: str, info: Optional[dict] = None) -> None:
-        """info (e.g. the measured mph, who made the call) is stored with the log entry."""
+        """info (e.g. the measured mph, who made the call, pitcher and batter) is stored with the log entry."""
         if kind not in PITCHES:
             raise ValueError(f"unknown pitch {kind!r}")
         self._guard(playing=True)
@@ -99,7 +99,8 @@ class Game:
             self._out(2)
         else:
             self._out(1)
-        self._record(outcome)
+        hit = next((e for e in reversed(self.log) if e["kind"] == "in_play"), {})
+        self._record(outcome, {k: hit[k] for k in ("pitcher", "batter") if k in hit})
 
     def adjust(self, bases: Optional[List[bool]] = None, runs: int = 0, outs: int = 0) -> None:
         """Manual correction (steal, wild pitch, pickoff, scoring error): bases replaces the runners;

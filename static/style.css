@@ -1,240 +1,268 @@
-/* ==========================================================================
-   VeloPath AI - Professional Sports Technology & Telemetry Cockpit
-   Design Standard: TrackMan Baseball / MLB Statcast / Apple Sports Pro / Linear
-   ========================================================================== */
-
+/* VeloPath. Neutral graphite, chalk-white lines, one clay accent. Green = strike, red = ball, everywhere. */
 :root {
-    /* 1. Neutral Obsidian & Titanium Substrates (Luminance Staged, Saturation < 3%) */
-    --pitch-black: #050608;
-    --pitch-surface: #0C0F15;
-    --pitch-card: #121620;
-    --pitch-card-elevated: #171D2A;
-    --pitch-card-inner: #080A0E;
-
-    /* Legacy compatibility aliases */
-    --bg-main: var(--pitch-black);
-    --bg-surface: var(--pitch-surface);
-    --bg-card: var(--pitch-card);
-
-    /* 2. Precision Translucent Hairline Borders & Specular Edge Reflection */
-    --border-subtle: rgba(255, 255, 255, 0.07);
-    --border-pro: rgba(255, 255, 255, 0.12);
-    --border-elevated: rgba(255, 255, 255, 0.18);
-    --border-focus: rgba(0, 229, 255, 0.55);
-    --specular-top: inset 0 1px 0 0 rgba(255, 255, 255, 0.07);
-
-    /* 3. High-Contrast Sports Visualization Accents (WCAG AAA Calibrated) */
-    --statcast-cyan: #00E5FF;
-    --statcast-cyan-dim: rgba(0, 229, 255, 0.10);
-    --strike-red: #FF3B53;
-    --strike-red-dim: rgba(255, 59, 83, 0.12);
-    --ball-green: #00E676;
-    --ball-green-dim: rgba(0, 230, 118, 0.12);
-    --velocity-amber: #FFB800;
-    --velocity-amber-dim: rgba(255, 184, 0, 0.12);
-    --diamond-gold: #F59E0B;
-    --laser-violet: #8B5CF6;
-
-    /* Legacy aliases */
-    --accent-cyan: var(--statcast-cyan);
-    --accent-gold: var(--velocity-amber);
-    --accent-green: var(--ball-green);
-    --accent-red: var(--strike-red);
-    --accent-violet: var(--laser-violet);
-
-    /* 4. Text Contrast Hierarchy (WCAG AAA) */
-    --text-primary: #F8FAFC;
-    --text-secondary: #94A3B8;
-    --text-muted: #64748B;
-
-    /* 5. Typography Stacks */
-    --font-ui: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", system-ui, sans-serif;
-    --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", "Geist Mono", Menlo, Consolas, monospace;
+    --bg: #0f0f10;
+    --surface: #171718;
+    --raised: #212123;
+    --hover: #2b2b2e;
+    --line: rgba(237, 237, 237, 0.09);
+    --line-strong: rgba(237, 237, 237, 0.18);
+    --text: #ededed;
+    --text-2: #a8a8ad;
+    --text-3: #8b8b91;
+    --chalk: #f4f2ec;
+    --accent: #e39a66;
+    --strike: #4cc38a;
+    --ball: #f0686c;
+    --r-control: 8px;
+    --r-card: 12px;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    /* scoreboard lettering already installed on Windows, macOS and Android; nothing is downloaded */
+    --num: Bahnschrift, "DIN Alternate", "Roboto Condensed", system-ui, sans-serif;
 }
 
-/* ==========================================================================
-   Root Typography & Antialiasing
-   ========================================================================== */
-html {
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
-    scroll-behavior: smooth;
-    background-color: var(--pitch-black);
-    color: var(--text-primary);
-}
-
+*, *::before, *::after { box-sizing: border-box; margin: 0; }
+html { background: var(--bg); color-scheme: dark; -webkit-text-size-adjust: 100%; }
 body {
-    background-color: var(--pitch-black);
-    color: var(--text-primary);
-    font-family: var(--font-ui);
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    font: 400 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: var(--text);
     min-height: 100vh;
-    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
 }
+.hidden { display: none !important; }
+h1, h2, h3 { font-weight: 500; line-height: 1.3; }
+h2 { font-size: 15px; }
+a { color: inherit; text-decoration: none; }
+.lucide { width: 18px; height: 18px; stroke-width: 1.5; flex: none; }
+.num, table { font-family: var(--num); font-variant-numeric: tabular-nums; }
+.muted { color: var(--text-2); }
+.small { font-size: 13px; }
 
-/* Display & Heading Tight Tracking (Linear / Raycast Style) */
-h1, h2, h3, .type-display {
-    letter-spacing: -0.025em;
+/* ---- controls ---- */
+button, .btn, input, select {
+    font: inherit;
+    color: var(--text);
 }
-
-/* Precision Micro Badges */
-.badge-tech {
-    font-size: 10px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    line-height: 1;
+button, .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 36px;
+    padding: 0 12px;
+    background: var(--raised);
+    border: 1px solid var(--line);
+    border-radius: var(--r-control);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 120ms var(--ease), border-color 120ms var(--ease), color 120ms var(--ease);
 }
+button:hover, .btn:hover { background: var(--hover); }
+button:disabled { opacity: 0.4; cursor: default; }
+button:disabled:hover { background: var(--raised); }
+.primary { background: var(--text); border-color: var(--text); color: #131314; font-weight: 500; }
+.primary:hover, .primary:disabled:hover { background: #fff; }
+.quiet { background: none; border-color: transparent; color: var(--text-2); }
+.quiet:hover { color: var(--text); }
+.icon { width: 36px; padding: 0; }
+.link { min-height: 0; padding: 0; background: none; border: 0; color: var(--text-2); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
+.link:hover { background: none; color: var(--text); }
+[aria-pressed="true"], [aria-pressed="true"]:hover { background: var(--hover); border-color: var(--text-3); color: var(--text); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-/* ==========================================================================
-   Tabular Numerals for Jitter-Free Real-Time Telemetry
-   ========================================================================== */
-.tabular-nums,
-[data-telemetry],
-#heroVelocityVal,
-#heroVelocityKmh,
-#heroVelocityPm,
-#plateVelocityVal,
-#plateVelocityKmh,
-#flightTimeVal,
-#vertBreakVal,
-#horzBreakVal,
-#zoneXVal,
-#zoneYVal,
-#zoneWVal,
-#zoneHVal,
-#currentTimeDisplay,
-#durationDisplay,
-#scoreCount,
-#scoreInningLabel,
-#trimStartVal,
-#trimEndVal,
-#teaserVelocityVal,
-#teaserPlateVal,
-#teaserDragVal {
-    font-family: var(--font-mono) !important;
-    font-variant-numeric: tabular-nums !important;
-    font-feature-settings: "tnum" 1, "zero" 1 !important;
+input:not([type]), input[type=text], input[type=number], select {
+    width: 100%;
+    height: 36px;
+    padding: 0 12px;
+    background: var(--bg);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-control);
 }
+input::placeholder { color: var(--text-3); }
+input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); flex: none; }
 
-/* ==========================================================================
-   Concentric Radius Architecture (Optical Coherence)
-   Outer Radius = Inner Radius + Padding (14px = 6px + 8px)
-   ========================================================================== */
-.card-outer {
-    border-radius: 14px;
-    padding: 14px;
-    background: var(--pitch-card);
-    border: 1px solid var(--border-subtle);
-    box-shadow: var(--specular-top), 0 8px 28px -4px rgba(0, 0, 0, 0.55);
+.segmented { display: flex; gap: 2px; padding: 3px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
+.segmented button { flex: 1; min-height: 30px; padding: 0 8px; background: none; border-color: transparent; border-radius: 6px; color: var(--text-2); }
+.segmented button:hover { color: var(--text); }
+.segmented [aria-pressed="true"] { background: var(--raised); border-color: var(--line-strong); color: var(--text); }
+
+.field { display: grid; gap: 4px; }
+.field > label, .field > .label { font-size: 13px; color: var(--text-2); }
+.field small { font-size: 12px; color: var(--text-3); }
+.check { display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; }
+.check small { display: block; font-size: 12px; color: var(--text-3); }
+
+/* ---- header ---- */
+.top {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    min-height: 56px;
+    padding: 0 24px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
 }
+.brand { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 500; }
+.brand img { width: 28px; height: 28px; }
+.tabs { display: flex; gap: 4px; align-self: stretch; }
+.tabs button { min-height: 0; padding: 0 12px; background: none; border: 0; border-radius: 0; color: var(--text-2); box-shadow: inset 0 0 0 var(--accent); }
+.tabs button:hover { color: var(--text); }
+.tabs [aria-current="page"] { color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
+.top-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+#hardwareText { margin-right: 8px; font-size: 13px; color: var(--text-2); }
 
-.card-inner {
-    border-radius: 8px;
-    padding: 10px;
-    background: var(--pitch-card-inner);
-    border: 1px solid var(--border-subtle);
-}
+main { max-width: 1520px; margin: 0 auto; padding: 24px; }
 
-/* ==========================================================================
-   Glassmorphic Broadcast Surfaces & Floating Docks
-   ========================================================================== */
-.glass-panel {
-    background: var(--pitch-card);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
-    border: 1px solid var(--border-subtle);
-    box-shadow: var(--specular-top), 0 8px 32px 0 rgba(0, 0, 0, 0.6);
-}
+/* a tracked pitch waiting to be added to the game; shown above whichever page is open */
+#scoreConfirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 16px; padding: 12px 16px; background: var(--surface); border: 1px solid var(--accent); border-radius: var(--r-card); }
+#scoreConfirmText { margin-right: auto; }
 
-.glass-pill {
-    background: rgba(12, 15, 21, 0.90);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
-    border: 1px solid var(--border-pro);
-    box-shadow: var(--specular-top), 0 6px 24px rgba(0, 0, 0, 0.5);
-}
+/* ---- home ---- */
+.home { display: grid; gap: 64px; max-width: 1200px; margin: 0 auto; padding: 24px 0 48px; }
+.hero { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 48px; align-items: center; }
+.hero h1 { font-size: 40px; line-height: 1.15; letter-spacing: -0.02em; text-wrap: balance; }
+.hero > div > p { margin: 16px 0 24px; font-size: 16px; color: var(--text-2); max-width: 44ch; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.example { border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface); overflow: hidden; }
+.example svg { display: block; width: 100%; height: auto; }
+.example-bar { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px; border-top: 1px solid var(--line); }
+.example-bar .segmented { flex: 1; min-width: 240px; }
+.example dl { display: grid; grid-template-columns: repeat(4, auto); gap: 8px 16px; padding: 12px 16px; border-top: 1px solid var(--line); }
+.example dt { font-size: 12px; color: var(--text-3); }
+.example dd { font: 500 18px/1.3 var(--num); }
+.example p { padding: 0 16px 12px; font-size: 12px; color: var(--text-3); }
+@keyframes appear { from { opacity: 0; } }
+.strobe { animation: appear 1ms linear both; }
 
-/* ==========================================================================
-   Tactile Interactive Controls (Hardware Feeling)
-   ========================================================================== */
-button, .btn-tactile, .btn-pro {
-    transition-property: transform, background-color, border-color, box-shadow, color;
-    transition-duration: 110ms;
-    transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
-    will-change: transform;
-}
+.home h2 { margin-bottom: 16px; font-size: 20px; }
+.columns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; list-style: none; padding: 0; }
+.columns.two { grid-template-columns: repeat(2, 1fr); gap: 24px 48px; }
+.columns h3 { margin-bottom: 4px; font-size: 15px; }
+.columns p { color: var(--text-2); max-width: 56ch; }
+.columns > * { padding-top: 16px; border-top: 1px solid var(--line-strong); }
+.start { display: grid; grid-template-columns: 2fr 1fr; gap: 32px; }
+.presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.presets button { flex-direction: column; align-items: flex-start; gap: 0; min-height: 60px; }
+.presets span + span { font-size: 13px; color: var(--text-2); }
+#landingDropZone { display: grid; width: 100%; place-content: center; justify-items: center; gap: 4px; min-height: 128px; padding: 16px; border: 1px dashed var(--line-strong); border-radius: var(--r-card); background: none; white-space: normal; text-align: center; }
+#landingDropZone:hover, #landingDropZone.is-over { border-color: var(--accent); }
 
-button:active, .btn-tactile:active, .btn-pro:active {
-    transform: scale(0.97);
-}
+/* ---- pitch ---- */
+.studio { display: grid; grid-template: "video result" auto "settings result" 1fr / minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
+.studio-video { grid-area: video; }
+.studio-result { grid-area: result; }
+.studio-settings { grid-area: settings; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.stack { display: grid; gap: 16px; min-width: 0; }
+.card { padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); min-width: 0; }
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; margin-bottom: 12px; }
 
-button:focus-visible, .btn-tactile:focus-visible, input:focus-visible {
-    outline: 2px solid var(--statcast-cyan);
-    outline-offset: 2px;
-}
-
-/* ==========================================================================
-   Video Viewport & Stage
-   ========================================================================== */
-.video-viewport-wrapper {
+.viewport {
     position: relative;
-    background: #000000;
-    border: 1px solid var(--border-pro);
-    box-shadow: 0 16px 48px -4px rgba(0, 0, 0, 0.8);
-    border-radius: 14px;
+    width: 100%;
+    aspect-ratio: var(--ar, 16 / 9);
+    max-height: 72vh;
+    background: #000;
+    border: 1px solid var(--line);
+    border-radius: var(--r-card);
     overflow: hidden;
+    user-select: none;
 }
+.viewport.is-over { border-color: var(--accent); }
+.stage { position: relative; width: 100%; height: 100%; }
+.stage video { display: block; width: 100%; height: 100%; object-fit: contain; }
+.overlay { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px; padding: 24px; text-align: center; background: var(--surface); z-index: 10; }
+.overlay p { max-width: 46ch; color: var(--text-2); }
+#loadingOverlay { z-index: 40; background: rgba(15, 15, 16, 0.92); }
+#loadingProgress { width: 256px; max-width: 70vw; }
+.bar { height: 4px; border-radius: 2px; background: var(--hover); overflow: hidden; }
+#loadingBar { height: 100%; width: 100%; background: var(--accent); transform: scaleX(var(--done, 0)); transform-origin: left; transition: transform 400ms var(--ease); }
+#loadingTimer { margin-top: 8px; font-size: 13px; }
 
-/* ==========================================================================
-   Interactive ABS Strike Zone Box (MLB Specification 3x3 Radar)
-   ========================================================================== */
+.on-video { position: absolute; top: 12px; z-index: 20; display: flex; align-items: center; gap: 8px; padding: 4px 12px; background: rgba(15, 15, 16, 0.82); border-radius: var(--r-control); pointer-events: none; transition: opacity 160ms var(--ease); }
+.on-video.is-off { opacity: 0; }
+#videoOverlayPill { left: 12px; }
+#videoOverlayCall { right: 12px; }
+#overlayVelocityVal { font-size: 18px; }
+#zoomControlDock { top: auto; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 30; padding: 4px; pointer-events: auto; }
+#zoomLevelDisplay { min-width: 40px; text-align: center; }
+
+.dock { display: grid; gap: 12px; padding: 16px; background: var(--surface); border: 1px solid var(--accent); border-radius: var(--r-card); }
+.dock .row > .grow { flex: 1; }
+.dock input[type=number] { width: 72px; }
+.inline { display: inline-flex; align-items: center; gap: 8px; }
+
+.controls { display: grid; gap: 12px; }
+.scrub { display: flex; align-items: center; gap: 12px; }
+.scrub input { flex: 1; min-width: 0; }
+.scrub .num { min-width: 44px; color: var(--text-2); }
+.controls .segmented button { min-width: 48px; }
+.controls .row > .spacer { flex: 1; }
+
+/* call: one colour rule for every place a call appears */
+[data-call] { font-weight: 500; color: var(--text-2); }
+[data-call="strike"] { color: var(--strike); }
+[data-call="ball"] { color: var(--ball); }
+.card-head [data-call] { font-size: 16px; }
+
+.speed { display: flex; align-items: baseline; gap: 8px; }
+#heroVelocityVal { font-size: 64px; line-height: 1; letter-spacing: -0.01em; }
+.facts { display: grid; gap: 8px; margin: 16px 0 0; }
+.facts > div { display: flex; justify-content: space-between; gap: 16px; padding-top: 8px; border-top: 1px solid var(--line); }
+.facts dt { color: var(--text-2); }
+.facts dd { font-family: var(--num); font-variant-numeric: tabular-nums; text-align: right; }
+details { margin-top: 16px; }
+summary { cursor: pointer; color: var(--text-2); }
+summary:hover { color: var(--text); }
+
+#zonePlot { display: block; width: 100%; max-height: 260px; }
+#zonePlot .zone { fill: none; stroke: var(--chalk); stroke-width: 0.35; }
+#zonePlot .thirds { stroke: var(--chalk); stroke-width: 0.12; opacity: 0.4; }
+#zonePlot .plate { fill: var(--chalk); opacity: 0.85; }
+#zonePlot .ball { fill: var(--text-2); }
+#zonePlot .ball[data-call="strike"] { fill: var(--strike); }
+#zonePlot .ball[data-call="ball"] { fill: var(--ball); }
+#zoneResultText { margin: 8px 0 12px; color: var(--text-2); }
+
+.swatches { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.swatches button { padding: 0 4px; font-size: 13px; }
+.swatches i { width: 10px; height: 10px; border-radius: 50%; background: var(--c); }
+
+/* ---- strike zone box on the video: a chalk line that stays readable on grass, dirt and jerseys ---- */
 .zone-canvas-box {
     position: absolute;
-    border: calc(2px / var(--zoom, 1)) solid var(--statcast-cyan);
-    background: var(--statcast-cyan-dim);
+    left: 50%;
+    top: 50%;
+    width: 120px;
+    height: 130px;
+    transform: translate(-50%, -50%);
+    border: calc(2px / var(--zoom, 1)) solid var(--chalk);
+    outline: calc(1px / var(--zoom, 1)) solid rgba(0, 0, 0, 0.6);
+    background:
+        linear-gradient(90deg, transparent calc(100% / 3 - 0.5px), rgba(244, 242, 236, 0.35) 0 calc(100% / 3 + 0.5px), transparent 0 calc(200% / 3 - 0.5px), rgba(244, 242, 236, 0.35) 0 calc(200% / 3 + 0.5px), transparent 0),
+        linear-gradient(transparent calc(100% / 3 - 0.5px), rgba(244, 242, 236, 0.35) 0 calc(100% / 3 + 0.5px), transparent 0 calc(200% / 3 - 0.5px), rgba(244, 242, 236, 0.35) 0 calc(200% / 3 + 0.5px), transparent 0);
     touch-action: none;
-    box-shadow: 0 0 20px rgba(0, 229, 255, 0.20), inset 0 0 12px rgba(0, 229, 255, 0.08);
     cursor: grab;
     z-index: 25;
     user-select: none;
-    transition-property: border-color, background-color, box-shadow;
-    transition-duration: 120ms;
 }
-
-.zone-canvas-box:active {
-    cursor: grabbing;
-}
-
-.zone-canvas-box.is-strike {
-    border-color: var(--ball-green);
-    background: var(--ball-green-dim);
-    box-shadow: 0 0 20px rgba(0, 230, 118, 0.28);
-}
-
-.zone-canvas-box.is-ball {
-    border-color: var(--strike-red);
-    background: var(--strike-red-dim);
-    box-shadow: 0 0 20px rgba(255, 59, 83, 0.28);
-}
+.zone-canvas-box:active { cursor: grabbing; }
+.zone-canvas-box.is-strike { border-color: var(--strike); }
+.zone-canvas-box.is-ball { border-color: var(--ball); }
 
 /* Grab margin around the box, so a tiny far-away zone is still easy to move */
-.zone-canvas-box::before {
-    content: '';
-    position: absolute;
-    inset: calc(-12px / var(--zoom, 1));
-}
+.zone-canvas-box::before { content: ''; position: absolute; inset: calc(-12px / var(--zoom, 1)); }
 
 /* Plate / rubber taps: the box would cover the plate */
 .is-tapping .zone-canvas-box { display: none; }
 #videoDropZone.is-tapping { cursor: crosshair !important; }
-
 .tap-marker {
     position: absolute;
     width: 12px;
     height: 12px;
     margin: -6px;
-    border: 2px solid var(--velocity-amber);
+    border: 2px solid var(--accent);
     border-radius: 50%;
     box-shadow: 0 0 0 1px #000;
     transform: scale(calc(1 / var(--zoom, 1)));
@@ -242,153 +270,108 @@ button:focus-visible, .btn-tactile:focus-visible, input:focus-visible {
     z-index: 26;
 }
 
-/* Strike Zone Resize Corner Anchors */
 .zone-anchor {
     position: absolute;
     width: 12px;
     height: 12px;
-    background: #FFFFFF;
-    border: 2px solid var(--statcast-cyan);
+    background: var(--chalk);
+    border: 1px solid #000;
     border-radius: 50%;
-    box-shadow: 0 0 6px rgba(0, 0, 0, 0.9);
     transform: scale(calc(1 / var(--zoom, 1)));
-    transition-property: transform, background-color;
-    transition-duration: 110ms;
 }
-
+.zone-anchor:hover { background: var(--accent); }
 /* Touch target reaches outward only: centred on the corner, four of them covered a small zone and it could not be moved */
-.zone-anchor::after {
-    content: '';
-    position: absolute;
-    width: 32px;
-    height: 32px;
-}
-
+.zone-anchor::after { content: ''; position: absolute; width: 32px; height: 32px; }
+#anchorNW { top: -6px; left: -6px; cursor: nwse-resize; }
+#anchorNE { top: -6px; right: -6px; cursor: nesw-resize; }
+#anchorSW { bottom: -6px; left: -6px; cursor: nesw-resize; }
+#anchorSE { bottom: -6px; right: -6px; cursor: nwse-resize; }
 #anchorNW::after { right: -2px; bottom: -2px; }
 #anchorNE::after { left: -2px; bottom: -2px; }
 #anchorSW::after { right: -2px; top: -2px; }
 #anchorSE::after { left: -2px; top: -2px; }
 
-.zone-anchor:hover {
-    transform: scale(calc(1.35 / var(--zoom, 1)));
-    background: var(--statcast-cyan);
+/* ---- scorebook ---- */
+.book { display: grid; gap: 16px; }
+.board { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px 32px; align-items: center; }
+.board-table { overflow-x: auto; }
+#scoreLine { width: 100%; border-collapse: collapse; text-align: center; font-size: 18px; }
+#scoreLine th { padding: 4px 8px; font-size: 13px; font-weight: 400; color: var(--text-3); }
+#scoreLine td { padding: 8px; border-top: 1px solid var(--line); color: var(--text-2); }
+#scoreLine th:first-child, #scoreLine td:first-child { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; color: var(--text); }
+#scoreLine td:last-child { font-size: 22px; color: var(--text); }
+.situation { display: flex; align-items: center; gap: 24px; }
+.situation > div { display: grid; gap: 4px; }
+.situation .label { font-size: 12px; color: var(--text-3); }
+.situation .num { font-size: 28px; line-height: 32px; }
+#scoreOuts { display: flex; align-items: center; gap: 8px; height: 32px; }
+#scoreOuts span { width: 14px; height: 14px; border: 1px solid var(--line-strong); border-radius: 50%; }
+#scoreOuts .is-out { background: var(--accent); border-color: var(--accent); }
+#scoreDiamond { width: 64px; height: 64px; }
+#scoreDiamond rect { fill: transparent; stroke: var(--text-3); stroke-width: 1.5; }
+#scoreDiamond .base-occupied { fill: var(--accent); stroke: var(--accent); }
+#scoreDiamond polygon { fill: var(--text-3); }
+.book-columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.pads { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.pads button { min-height: 52px; font-size: 16px; }
+.pads .wide { grid-column: 1 / -1; }
+#scoreError { padding: 12px 16px; border: 1px solid var(--ball); border-radius: var(--r-control); }
+#scoreFinal { font-size: 18px; }
+#scoreBallByBallFeed { max-height: 560px; overflow-y: auto; }
+.play { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 0 8px; padding: 8px 0; border-top: 1px solid var(--line); }
+.play:first-child { border-top: 0; }
+.play .num { color: var(--text-2); }
+.play small { grid-column: 2; font-size: 13px; color: var(--text-3); }
+#scoreLog { max-height: 240px; margin-top: 12px; overflow-y: auto; font-size: 13px; color: var(--text-2); }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 12px; }
+.stats dt { font-size: 12px; color: var(--text-3); }
+.stats dd { font: 400 22px/1.3 var(--num); font-variant-numeric: tabular-nums; }
+.rules dt { margin-top: 12px; }
+.rules dd { color: var(--text-2); }
+
+/* ---- dialogs ---- */
+#helpModal { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 16px; background: rgba(0, 0, 0, 0.6); }
+#helpModal .card { width: 100%; max-width: 420px; }
+kbd { padding: 2px 8px; font: 13px/1.4 system-ui, sans-serif; background: var(--raised); border: 1px solid var(--line-strong); border-radius: 4px; }
+#notice { position: fixed; left: 50%; bottom: 24px; z-index: 70; width: max-content; max-width: calc(100vw - 32px); transform: translateX(-50%); padding: 12px 16px; white-space: normal; text-align: left; background: var(--raised); border-color: var(--ball); }
+
+/* ---- scrubber ---- */
+input[type=range] { appearance: none; -webkit-appearance: none; height: 28px; background: none; cursor: pointer; }
+input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--hover); }
+input[type=range]::-moz-range-track { height: 4px; border-radius: 2px; background: var(--hover); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 50%; background: var(--accent); }
+input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--accent); }
+
+@media (max-width: 1080px) {
+    .hero, .start { grid-template-columns: minmax(0, 1fr); }
+    .studio { grid-template: "video" "result" "settings" / minmax(0, 1fr); }
+    .hero { gap: 32px; }
+    .book-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .board { grid-template-columns: minmax(0, 1fr); }
 }
 
-#anchorNW { top: -6px; left: -6px; cursor: nwse-resize; }
-#anchorNE { top: -6px; right: -6px; cursor: nesw-resize; }
-#anchorSW { bottom: -6px; left: -6px; cursor: nesw-resize; }
-#anchorSE { bottom: -6px; right: -6px; cursor: nwse-resize; }
-
-/* ==========================================================================
-   Dynamic Glow Accents
-   ========================================================================== */
-.glow-cyan {
-    box-shadow: 0 0 16px rgba(0, 229, 255, 0.30);
+@media (max-width: 680px) {
+    main { padding: 12px; }
+    .top { flex-wrap: wrap; gap: 0 12px; padding: 8px 12px 0; }
+    .tabs { order: 3; width: 100%; height: 44px; }
+    .tabs button { flex: 1; }
+    #hardwareText, #samplePitchBtn { display: none; }
+    .home { gap: 48px; padding: 12px 0 32px; }
+    .hero h1 { font-size: 30px; }
+    .columns, .columns.two, .book-columns, .studio-settings { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+    .presets { grid-template-columns: repeat(2, 1fr); }
+    .example dl { grid-template-columns: repeat(2, auto); }
+    .viewport { max-height: 62vh; }
+    .viewport:has(.overlay:not(.hidden)) { min-height: 280px; }
+    button, .btn { min-height: 44px; }  /* thumbs, possibly gloved */
+    .segmented button { min-height: 38px; }
+    .icon { width: 44px; }
+    .link { min-height: 0; }
+    .situation { justify-content: space-between; gap: 12px; }
+    .pads button { min-height: 60px; }
+    .hide-phone { display: none; }
 }
 
-.glow-emerald {
-    box-shadow: 0 0 16px rgba(0, 230, 118, 0.30);
-}
-
-.glow-red {
-    box-shadow: 0 0 16px rgba(255, 59, 83, 0.30);
-}
-
-/* ==========================================================================
-   Base Runner Diamond States (SVG Scorebook)
-   ========================================================================== */
-.base-occupied {
-    fill: var(--statcast-cyan) !important;
-    stroke: #FFFFFF !important;
-    filter: drop-shadow(0 0 5px rgba(0, 229, 255, 0.8));
-    transition: fill 150ms ease, filter 150ms ease;
-}
-
-.base-empty {
-    fill: rgba(255, 255, 255, 0.12) !important;
-    stroke: rgba(255, 255, 255, 0.25) !important;
-    transition: fill 150ms ease;
-}
-
-/* ==========================================================================
-   Professional Range Scrubber (Linear / TrackMan Style)
-   ========================================================================== */
-input[type=range] {
-    -webkit-appearance: none;
-    appearance: none;
-    background: transparent;
-    height: 28px;
-}
-
-input[type=range]:focus {
-    outline: none;
-}
-
-input[type=range]::-webkit-slider-runnable-track {
-    height: 4px;
-    background: rgba(255, 255, 255, 0.12);
-    border-radius: 2px;
-    transition: background-color 120ms ease;
-}
-
-input[type=range]:hover::-webkit-slider-runnable-track {
-    background: rgba(255, 255, 255, 0.20);
-}
-
-input[type=range]::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    appearance: none;
-    height: 14px;
-    width: 14px;
-    border-radius: 50%;
-    background: var(--statcast-cyan);
-    cursor: pointer;
-    margin-top: -5px;
-    box-shadow: 0 0 10px rgba(0, 229, 255, 0.7), 0 0 0 2px rgba(0, 0, 0, 0.6);
-    transition: transform 90ms ease;
-}
-
-input[type=range]::-webkit-slider-thumb:hover {
-    transform: scale(1.25);
-}
-
-/* ==========================================================================
-   Subtle Studio Scrollbars (Minimalist 5px)
-   ========================================================================== */
-* {
-    scrollbar-width: thin;
-    scrollbar-color: rgba(255, 255, 255, 0.12) transparent;
-}
-
-::-webkit-scrollbar {
-    width: 5px;
-    height: 5px;
-}
-
-::-webkit-scrollbar-track {
-    background: transparent;
-}
-
-::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.12);
-    border-radius: 9999px;
-    transition: background-color 150ms ease;
-}
-
-::-webkit-scrollbar-thumb:hover {
-    background: rgba(255, 255, 255, 0.25);
-}
-
-::-webkit-scrollbar-thumb:active {
-    background: var(--statcast-cyan);
-}
-
-/* Pulse Animation for Hardware Status */
-@keyframes pulse-dot {
-    0%, 100% { opacity: 1; transform: scale(1); }
-    50% { opacity: 0.30; transform: scale(0.85); }
-}
-
-.animate-pulse-dot {
-    animation: pulse-dot 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
 }

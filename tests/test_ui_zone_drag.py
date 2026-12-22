@@ -103,3 +103,18 @@ def test_arrow_keys_nudge_and_escape_restores(studio):
     assert not studio.locator("#interactiveZoneBox").is_visible()
     studio.keyboard.press("z")
     assert box(studio)[2] > w  # back to the zone as it was before this calibration
+
+
+def test_pages_fit_a_phone_and_load_nothing_from_the_internet(page):
+    pg, url = page
+    outside = []
+    pg.on("request", lambda r: None if r.url.startswith((url, "blob:", "data:")) else outside.append(r.url))
+    pg.set_viewport_size({"width": 390, "height": 844})
+    try:
+        pg.goto(url)
+        for tab in ("viewOverviewBtn", "viewStudioBtn", "viewScoreBtn"):
+            pg.click(f"#{tab}")
+            assert pg.evaluate("document.documentElement.scrollWidth - innerWidth") <= 0, tab
+    finally:
+        pg.set_viewport_size({"width": 1440, "height": 950})
+    assert outside == []

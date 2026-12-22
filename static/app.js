@@ -1,6 +1,4 @@
-// ==========================================================================
-// VeloPath AI Studio - Frontend Application Controller
-// ==========================================================================
+// VeloPath: pitch page, scorebook and home page
 
 document.addEventListener('DOMContentLoaded', () => {
     // 1. Initialize Icons
@@ -27,26 +25,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const toggleHudBtn = document.getElementById('toggleHudBtn');
 
     // Telemetry Elements
-    const heroVelocityVal = document.getElementById('heroVelocityVal');
-    const heroVelocityKmh = document.getElementById('heroVelocityKmh');
-    const plateVelocityVal = document.getElementById('plateVelocityVal');
-    const plateVelocityKmh = document.getElementById('plateVelocityKmh');
-    const dragLossPct = document.getElementById('dragLossPct');
-    const proofFramesCount = document.getElementById('proofFramesCount');
-    const proofTimeStr = document.getElementById('proofTimeStr');
-    const proofDistStr = document.getElementById('proofDistStr');
-    const proofFormulaStr = document.getElementById('proofFormulaStr');
-    const flightTimeVal = document.getElementById('flightTimeVal');
-    const vertBreakVal = document.getElementById('vertBreakVal');
-    const horzBreakVal = document.getElementById('horzBreakVal');
     const sidePitchType = document.getElementById('sidePitchType');
     const sideCallBadge = document.getElementById('sideCallBadge');
 
     // On-Video Overlays
     const videoOverlayPill = document.getElementById('videoOverlayPill');
     const overlayPitchNum = document.getElementById('overlayPitchNum');
-    const overlayPitchTag = document.getElementById('overlayPitchTag');
-    const overlayVelocityVal = document.getElementById('overlayVelocityVal');
     const videoOverlayCall = document.getElementById('videoOverlayCall');
     const overlayCallText = document.getElementById('overlayCallText');
 
@@ -67,12 +51,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const zoomInBtn = document.getElementById('zoomInBtn');
     const zoomResetBtn = document.getElementById('zoomResetBtn');
     const calibrateZoneSidebarBtn = document.getElementById('calibrateZoneSidebarBtn');
-    const applyZoneChangesBtn = document.getElementById('applyZoneChangesBtn');
     const zoneWVal = document.getElementById('zoneWVal');
     const zoneHVal = document.getElementById('zoneHVal');
     const zoneXVal = document.getElementById('zoneXVal');
     const zoneYVal = document.getElementById('zoneYVal');
-    const sideZoneCallStatus = document.getElementById('sideZoneCallStatus');
     const perspectiveButtons = document.querySelectorAll('.perspective-btn');
 
     // Settings & Selectors
@@ -84,12 +66,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const cleanVideoCheckbox = document.getElementById('cleanVideoCheckbox');
     const trimPitchCheckbox = document.getElementById('trimPitchCheckbox');
 
+    const captureFpsSelect = document.getElementById('captureFpsSelect');
+
     // Tracking Mode Elements
     const modeBaseballBtn = document.getElementById('modeBaseballBtn');
     const modeNormalBtn = document.getElementById('modeNormalBtn');
-    const modeStatusPill = document.getElementById('modeStatusPill');
     const modeDescriptionText = document.getElementById('modeDescriptionText');
-    const normalModeNotice = document.getElementById('normalModeNotice');
 
     // Modals
     const helpModal = document.getElementById('helpModal');
@@ -105,29 +87,28 @@ document.addEventListener('DOMContentLoaded', () => {
     const viewScoreBtn = document.getElementById('viewScoreBtn');
     const studioToScorebookBtn = document.getElementById('studioToScorebookBtn');
     const studioMatchTitle = document.getElementById('studioMatchTitle');
-    const studioMatchInning = document.getElementById('studioMatchInning');
-    const studioMatchCount = document.getElementById('studioMatchCount');
-    const studioMatchOuts = document.getElementById('studioMatchOuts');
+    const studioMatchState = document.getElementById('studioMatchState');
     const studioMatchScore = document.getElementById('studioMatchScore');
     const landingDemoBtn = document.getElementById('landingDemoBtn');
     const landingUploadBtn = document.getElementById('landingUploadBtn');
-    const landingExploreStudioBtn = document.getElementById('landingExploreStudioBtn');
     const landingDropZone = document.getElementById('landingDropZone');
     const landingPresetBtns = document.querySelectorAll('.landing-preset-btn');
 
-    // Teaser Pitch Elements
-    const teaserPitchFastball = document.getElementById('teaserPitchFastball');
-    const teaserPitchSlider = document.getElementById('teaserPitchSlider');
-    const teaserPitchCurve = document.getElementById('teaserPitchCurve');
-    const teaserReplayBtn = document.getElementById('teaserReplayBtn');
-    const teaserLaunchStudioBtn = document.getElementById('teaserLaunchStudioBtn');
-    const teaserVelocityVal = document.getElementById('teaserVelocityVal');
-    const teaserPlateVal = document.getElementById('teaserPlateVal');
-    const teaserDragVal = document.getElementById('teaserDragVal');
-    const teaserCallBadge = document.getElementById('teaserCallBadge');
-    const teaserFlightPath = document.getElementById('teaserFlightPath');
-    const teaserImpactCircle = document.getElementById('teaserImpactCircle');
-    const teaserImpactInner = document.getElementById('teaserImpactInner');
+    // Messages stay on the page: alert() blocks the video and hides what it is about
+    const notice = document.getElementById('notice');
+    let noticeTimer = null;
+    function notify(message) {
+        notice.textContent = message;
+        notice.classList.remove('hidden');
+        clearTimeout(noticeTimer);
+        noticeTimer = setTimeout(() => notice.classList.add('hidden'), 10000);
+    }
+    notice.addEventListener('click', () => notice.classList.add('hidden'));
+
+    // One button of a group is pressed
+    function press(group, active) {
+        group.forEach(b => b.setAttribute('aria-pressed', String(b === active)));
+    }
 
     // State Variables
     let currentPitchData = null;
@@ -150,204 +131,113 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function setTrackingMode(mode) {
         activeTrackingMode = mode;
-        if (mode === 'normal') {
-            if (modeNormalBtn) modeNormalBtn.className = 'mode-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-pitchcyan text-black shadow-sm transition flex items-center gap-1.5';
-            if (modeBaseballBtn) modeBaseballBtn.className = 'mode-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition flex items-center gap-1.5';
-            if (modeStatusPill) {
-                modeStatusPill.textContent = 'FULL-FRAME MOTION';
-                modeStatusPill.className = 'text-[10px] font-mono font-bold text-pitchcyan px-2 py-0.5 rounded bg-pitchcyan/10 border border-pitchcyan/20 uppercase tracking-wider';
-            }
-            if (modeDescriptionText) {
-                modeDescriptionText.textContent = 'Tracks full-frame ball throws, high arcs, tosses, and catches in any direction without baseball constraints.';
-            }
-            if (normalModeNotice) normalModeNotice.classList.remove('hidden');
-            if (interactiveZoneBox) interactiveZoneBox.classList.add('hidden');
-        } else {
-            if (modeBaseballBtn) modeBaseballBtn.className = 'mode-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-pitchcyan text-black shadow-sm transition flex items-center gap-1.5';
-            if (modeNormalBtn) modeNormalBtn.className = 'mode-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition flex items-center gap-1.5';
-            if (modeStatusPill) {
-                modeStatusPill.textContent = 'ABS STRIKE ZONE';
-                modeStatusPill.className = 'text-[10px] font-mono font-bold text-pitchcyan px-2 py-0.5 rounded bg-pitchcyan/10 border border-pitchcyan/20 uppercase tracking-wider';
-            }
-            if (modeDescriptionText) {
-                modeDescriptionText.textContent = 'Pitch tunnel gating, 60.5ft ABS strike zone, and Statcast 3D streamline.';
-            }
-            if (normalModeNotice) normalModeNotice.classList.add('hidden');
-            if (interactiveZoneBox && isZoneCalibrating) interactiveZoneBox.classList.remove('hidden');
-        }
-        if (window.lucide) window.lucide.createIcons();
+        const normal = mode === 'normal';
+        press([modeBaseballBtn, modeNormalBtn], normal ? modeNormalBtn : modeBaseballBtn);
+        modeDescriptionText.textContent = normal ? 'Follows a ball thrown in any direction. No strike zone or call.' : 'Speed, break and a strike or ball call.';
+        interactiveZoneBox.classList.toggle('hidden', normal || !isZoneCalibrating);
     }
 
-    if (modeBaseballBtn) modeBaseballBtn.addEventListener('click', () => setTrackingMode('baseball'));
-    if (modeNormalBtn) modeNormalBtn.addEventListener('click', () => setTrackingMode('normal'));
+    modeBaseballBtn.addEventListener('click', () => setTrackingMode('baseball'));
+    modeNormalBtn.addEventListener('click', () => setTrackingMode('normal'));
 
-    // 2b. View Switching (Landing Overview vs Pro Studio vs Scorebook)
-    const BTN_ACTIVE_CLS = 'view-btn px-2.5 py-1 rounded text-xs font-bold bg-pitchcyan text-black shadow-sm transition flex items-center gap-1.5';
-    const BTN_INACTIVE_CLS = 'view-btn px-2.5 py-1 rounded text-xs font-semibold text-slate-400 hover:text-white transition flex items-center gap-1.5';
+    // 2b. Pages
+    const VIEWS = { overview: [landingView, viewOverviewBtn], studio: [studioView, viewStudioBtn], scorebook: [scorebookView, viewScoreBtn] };
 
-    function switchView(viewName) {
-        if (viewName === 'studio') {
-            if (landingView) landingView.classList.add('hidden');
-            if (scorebookView) scorebookView.classList.add('hidden');
-            if (studioView) studioView.classList.remove('hidden');
-            if (viewOverviewBtn) viewOverviewBtn.className = BTN_INACTIVE_CLS;
-            if (viewStudioBtn) viewStudioBtn.className = BTN_ACTIVE_CLS;
-            if (viewScoreBtn) viewScoreBtn.className = BTN_INACTIVE_CLS;
-            setTimeout(() => {
-                syncInteractiveBox();
-            }, 60);
-        } else if (viewName === 'scorebook') {
-            if (landingView) landingView.classList.add('hidden');
-            if (studioView) studioView.classList.add('hidden');
-            if (scorebookView) scorebookView.classList.remove('hidden');
-            if (viewOverviewBtn) viewOverviewBtn.className = BTN_INACTIVE_CLS;
-            if (viewStudioBtn) viewStudioBtn.className = BTN_INACTIVE_CLS;
-            if (viewScoreBtn) viewScoreBtn.className = BTN_ACTIVE_CLS;
-        } else {
-            if (studioView) studioView.classList.add('hidden');
-            if (scorebookView) scorebookView.classList.add('hidden');
-            if (landingView) landingView.classList.remove('hidden');
-            if (viewOverviewBtn) viewOverviewBtn.className = BTN_ACTIVE_CLS;
-            if (viewStudioBtn) viewStudioBtn.className = BTN_INACTIVE_CLS;
-            if (viewScoreBtn) viewScoreBtn.className = BTN_INACTIVE_CLS;
-        }
-        if (window.lucide) window.lucide.createIcons();
+    function switchView(name) {
+        Object.entries(VIEWS).forEach(([key, [view, tab]]) => {
+            view.classList.toggle('hidden', key !== name);
+            if (key === name) tab.setAttribute('aria-current', 'page');
+            else tab.removeAttribute('aria-current');
+        });
+        if (name !== 'studio') video.pause();
+        window.scrollTo(0, 0);
     }
 
-    if (viewOverviewBtn) viewOverviewBtn.addEventListener('click', () => switchView('overview'));
-    if (viewStudioBtn) viewStudioBtn.addEventListener('click', () => switchView('studio'));
-    if (viewScoreBtn) viewScoreBtn.addEventListener('click', () => switchView('scorebook'));
-    if (studioToScorebookBtn) studioToScorebookBtn.addEventListener('click', () => switchView('scorebook'));
-    if (landingExploreStudioBtn) landingExploreStudioBtn.addEventListener('click', () => switchView('studio'));
+    viewOverviewBtn.addEventListener('click', () => switchView('overview'));
+    viewStudioBtn.addEventListener('click', () => switchView('studio'));
+    viewScoreBtn.addEventListener('click', () => switchView('scorebook'));
+    studioToScorebookBtn.addEventListener('click', () => switchView('scorebook'));
 
-    // Teaser Pitch Presets & Simulation
-    const TEASER_PITCHES = {
-        fastball: {
-            velocity: '99.4',
-            plate: '91.8',
-            drag: '-7.6%',
-            callText: 'STRIKE (Quadrant 3)',
-            callClass: 'text-xs font-black tracking-wider uppercase px-2.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 glow-emerald',
-            pathD: 'M 480 220 Q 484 310 495 355',
-            impactX: 495,
-            impactY: 355,
-            impactColor: '#00E676'
-        },
-        slider: {
-            velocity: '86.2',
-            plate: '79.1',
-            drag: '-8.2%',
-            callText: 'STRIKE (Quadrant 9)',
-            callClass: 'text-xs font-black tracking-wider uppercase px-2.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 glow-emerald',
-            pathD: 'M 480 220 Q 498 300 545 420',
-            impactX: 545,
-            impactY: 420,
-            impactColor: '#00E676'
-        },
-        curve: {
-            velocity: '81.5',
-            plate: '73.4',
-            drag: '-9.9%',
-            callText: 'BALL (Below Zone)',
-            callClass: 'text-xs font-black tracking-wider uppercase px-2.5 py-0.5 rounded bg-amber-500/20 text-amber-400 border border-amber-500/40',
-            pathD: 'M 480 220 Q 476 300 460 495',
-            impactX: 460,
-            impactY: 495,
-            impactColor: '#F59E0B'
-        }
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+    function draw(svg, tag, attrs, text) {
+        const el = document.createElementNS(SVG_NS, tag);
+        Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, v));
+        if (text) el.textContent = text;
+        svg.appendChild(el);
+        return el;
+    }
+
+    // Inches the ball is inside (+) or outside (-) the zone; same rule as strike_zone.py: the ball is round and
+    // touching the edge is a strike. zone: centre and size in any unit, 17in wide
+    const BALL_R_IN = 1.45;
+    function marginInches(x, y, zone) {
+        const dx = Math.abs(x - zone.cx) - zone.w / 2, dy = Math.abs(y - zone.cy) - zone.h / 2;
+        const outside = Math.max(dx, dy) <= 0 ? Math.max(dx, dy) : Math.hypot(Math.max(dx, 0), Math.max(dy, 0));
+        return BALL_R_IN - outside * 17 / zone.w;
+    }
+
+    // Home page example: a real flight (gravity, drag, spin) seen by a camera behind the plate, one ball per frame.
+    // Inches; x to the right, y up, z from the plate toward the mound
+    const EXAMPLES = {
+        fastball: { mph: 92, rise: 16, side: 7, x: 4, y: 33 },
+        slider: { mph: 84, rise: 2, side: -5, x: -8, y: 22 },
+        curve: { mph: 76, rise: -10, side: -6, x: 3, y: 14 },
     };
+    const teaserSvg = document.getElementById('teaserSvg');
+    const teaserButtons = document.querySelectorAll('[data-teaser]');
+    let teaserPitch = 'fastball';
 
-    function selectTeaserPitch(pitchKey) {
-        const p = TEASER_PITCHES[pitchKey];
-        if (!p) return;
+    function drawExample() {
+        const CAM = { y: 62, back: 175, f: 900, horizon: 96 };
+        const at = (x, y, z) => {
+            const s = CAM.f / (Math.max(z, -100) + CAM.back);
+            return [400 + x * s, CAM.horizon + (CAM.y - y) * s, s];
+        };
+        const shape = (points, attrs) => draw(teaserSvg, 'polygon', { points: points.map(p => at(...p).slice(0, 2).map(v => v.toFixed(1)).join(',')).join(' '), ...attrs });
+        const circle = (cz, r, attrs) => shape(Array.from({ length: 48 }, (_, i) => [r * Math.cos(i * Math.PI / 24), 0, cz + r * Math.sin(i * Math.PI / 24)]), attrs);
+        const chalk = { fill: 'none', stroke: '#f4f2ec', 'stroke-width': 2, 'stroke-opacity': .75 };
 
-        // Button states
-        const teaserPitchBtns = [
-            { btn: teaserPitchFastball, key: 'fastball' },
-            { btn: teaserPitchSlider, key: 'slider' },
-            { btn: teaserPitchCurve, key: 'curve' }
-        ];
-        teaserPitchBtns.forEach(({ btn, key }) => {
-            if (!btn) return;
-            if (key === pitchKey) {
-                btn.className = 'teaser-pitch-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-pitchcyan text-black shadow-sm transition';
-            } else {
-                btn.className = 'teaser-pitch-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition';
-            }
-        });
+        teaserSvg.replaceChildren();
+        draw(teaserSvg, 'rect', { width: 800, height: 470, fill: '#1b2320' });
+        draw(teaserSvg, 'rect', { y: CAM.horizon + 12, width: 800, height: 470, fill: '#2f4a35' });
+        circle(0, 156, { fill: '#8a5a3c' });
+        circle(709, 108, { fill: '#8a5a3c' });
+        shape([[-12, 10, 709], [12, 10, 709], [12, 10, 715], [-12, 10, 715]], { fill: '#f4f2ec' });
+        [-1, 1].forEach(s => shape([[s * 14.5, 0, -36], [s * 62.5, 0, -36], [s * 62.5, 0, 36], [s * 14.5, 0, 36]], chalk));
+        shape([[-8.5, 0, 0], [8.5, 0, 0], [8.5, 0, -8.5], [0, 0, -17], [-8.5, 0, -8.5]], { fill: '#f4f2ec' });
 
-        // Update telemetry display
-        if (teaserVelocityVal) teaserVelocityVal.textContent = p.velocity;
-        if (teaserPlateVal) teaserPlateVal.textContent = p.plate;
-        if (teaserDragVal) teaserDragVal.textContent = p.drag;
-        if (teaserCallBadge) {
-            teaserCallBadge.textContent = p.callText;
-            teaserCallBadge.className = p.callClass;
-        }
+        const zone = { cx: 0, cy: 28.98, w: 17, h: 19.08 };  // a 6 ft batter
+        const [l, top] = at(-8.5, zone.cy + zone.h / 2, 0), [r, bottom] = at(8.5, zone.cy - zone.h / 2, 0);
+        draw(teaserSvg, 'rect', { x: l, y: top, width: r - l, height: bottom - top, ...chalk, 'stroke-opacity': 1 });
 
-        // Update SVG paths and impact points
-        if (teaserFlightPath) teaserFlightPath.setAttribute('d', p.pathD);
-        if (teaserImpactCircle) {
-            teaserImpactCircle.setAttribute('cx', p.impactX);
-            teaserImpactCircle.setAttribute('cy', p.impactY);
-            teaserImpactCircle.setAttribute('fill', p.impactColor);
-        }
-        if (teaserImpactInner) {
-            teaserImpactInner.setAttribute('cx', p.impactX);
-            teaserImpactInner.setAttribute('cy', p.impactY);
-        }
+        const p = EXAMPLES[teaserPitch], K = 1.54e-4, D = 660, v = p.mph * 17.6;
+        const T = (Math.exp(K * D) - 1) / (K * v);
+        const ax = 2 * p.side / T ** 2, ay = 2 * p.rise / T ** 2 - 386.09;
+        const from = { x: -18, y: 70 };
+        const vx = (p.x - from.x) / T - ax * T / 2, vy = (p.y - from.y) / T - ay * T / 2;
+        const ball = (t, attrs) => {
+            const [cx, cy, s] = at(from.x + vx * t + ax * t * t / 2, from.y + vy * t + ay * t * t / 2, D - Math.log(1 + K * v * t) / K);
+            draw(teaserSvg, 'circle', { cx, cy, r: Math.max(1.5, BALL_R_IN * s), class: 'strobe', style: `animation-delay:${Math.round(400 + t * 1000)}ms`, ...attrs });
+        };
+        for (let i = 0; i / 60 < T; i++) ball(i / 60, { fill: '#f4f2ec', 'fill-opacity': .8 });
+        const margin = marginInches(p.x, p.y, zone);
+        ball(T, { fill: margin >= 0 ? '#4cc38a' : '#f0686c' });
 
-        replayTeaserFlight();
+        document.getElementById('teaserVelocityVal').textContent = p.mph.toFixed(1);
+        document.getElementById('teaserPlateVal').textContent = (p.mph * Math.exp(-K * D)).toFixed(1);
+        document.getElementById('teaserTimeVal').textContent = T.toFixed(2);
+        const call = document.getElementById('teaserCallBadge');
+        call.textContent = margin >= 0 ? 'Strike' : 'Ball';
+        call.dataset.call = margin >= 0 ? 'strike' : 'ball';
+        press(teaserButtons, [...teaserButtons].find(b => b.dataset.teaser === teaserPitch));
     }
 
-    function replayTeaserFlight() {
-        if (!teaserFlightPath) return;
-        try {
-            const pathLen = teaserFlightPath.getTotalLength ? (teaserFlightPath.getTotalLength() || 250) : 250;
-            teaserFlightPath.style.transition = 'none';
-            teaserFlightPath.style.strokeDasharray = `${pathLen}`;
-            teaserFlightPath.style.strokeDashoffset = `${pathLen}`;
-            if (teaserImpactCircle) teaserImpactCircle.style.opacity = '0';
-            if (teaserImpactInner) teaserImpactInner.style.opacity = '0';
-
-            requestAnimationFrame(() => {
-                teaserFlightPath.style.transition = 'stroke-dashoffset 0.65s cubic-bezier(0.25, 0.1, 0.25, 1)';
-                teaserFlightPath.style.strokeDashoffset = '0';
-                setTimeout(() => {
-                    if (teaserImpactCircle) {
-                        teaserImpactCircle.style.transition = 'opacity 0.2s ease';
-                        teaserImpactCircle.style.opacity = '1';
-                    }
-                    if (teaserImpactInner) {
-                        teaserImpactInner.style.transition = 'opacity 0.2s ease';
-                        teaserImpactInner.style.opacity = '0.6';
-                    }
-                }, 600);
-            });
-        } catch (e) {
-            if (teaserImpactCircle) teaserImpactCircle.style.opacity = '1';
-            if (teaserImpactInner) teaserImpactInner.style.opacity = '0.6';
-        }
-    }
-
-    if (teaserPitchFastball) teaserPitchFastball.addEventListener('click', () => selectTeaserPitch('fastball'));
-    if (teaserPitchSlider) teaserPitchSlider.addEventListener('click', () => selectTeaserPitch('slider'));
-    if (teaserPitchCurve) teaserPitchCurve.addEventListener('click', () => selectTeaserPitch('curve'));
-    if (teaserReplayBtn) teaserReplayBtn.addEventListener('click', replayTeaserFlight);
-    if (teaserLaunchStudioBtn) {
-        teaserLaunchStudioBtn.addEventListener('click', () => {
-            switchView('studio');
-            if (samplePitchBtn) samplePitchBtn.click();
-        });
-    }
+    teaserButtons.forEach(b => b.addEventListener('click', () => { teaserPitch = b.dataset.teaser; drawExample(); }));
+    document.getElementById('teaserReplayBtn').addEventListener('click', drawExample);
+    drawExample();
 
     // Landing Hub Actions
-    if (landingDemoBtn) {
-        landingDemoBtn.addEventListener('click', () => {
-            switchView('studio');
-            if (samplePitchBtn) samplePitchBtn.click();
-        });
-    }
+    [landingDemoBtn, document.getElementById('emptyDemoBtn')].forEach(b => b.addEventListener('click', () => samplePitchBtn.click()));
 
     if (landingUploadBtn) {
         landingUploadBtn.addEventListener('click', () => {
@@ -362,13 +252,13 @@ document.addEventListener('DOMContentLoaded', () => {
         ['dragenter', 'dragover'].forEach(name => {
             landingDropZone.addEventListener(name, (e) => {
                 e.preventDefault();
-                landingDropZone.classList.add('border-pitchcyan', 'bg-slate-900/90');
+                landingDropZone.classList.add('is-over');
             });
         });
         ['dragleave', 'drop'].forEach(name => {
             landingDropZone.addEventListener(name, (e) => {
                 e.preventDefault();
-                landingDropZone.classList.remove('border-pitchcyan', 'bg-slate-900/90');
+                landingDropZone.classList.remove('is-over');
             });
         });
         landingDropZone.addEventListener('drop', (e) => {
@@ -386,42 +276,26 @@ document.addEventListener('DOMContentLoaded', () => {
             const ball = btn.getAttribute('data-preset-ball');
 
             if (dist) {
-                if (distancePresetSelect) {
-                    distancePresetSelect.value = dist;
-                    if (dist === 'custom') {
-                        if (customDistanceRow) customDistanceRow.classList.remove('hidden');
-                    } else {
-                        if (customDistanceRow) customDistanceRow.classList.add('hidden');
-                    }
-                }
+                distancePresetSelect.value = dist;
+                customDistanceRow.classList.add('hidden');
             }
 
             if (mode) {
                 setTrackingMode(mode);
             }
 
-            if (ball && ballTypeSelect) {
-                ballTypeSelect.value = ball;
-            }
+            ballTypeSelect.value = ball || 'auto';
+            settingsChanged();
 
             switchView('studio');
         });
     });
 
-    // Run initial teaser flight animation once ready
-    setTimeout(replayTeaserFlight, 300);
-
-    // 3. Check System Hardware Acceleration
-    async function checkHardwareHealth() {
-        try {
-            const res = await fetch('/api/health');
-            if (res.ok) {
-                const hwEl = document.getElementById('hardwareText');
-                if (hwEl) hwEl.textContent = 'Server connected';  // the real device is shown once a clip has run on it
-            }
-        } catch (e) {}
+    // 3. What the tracking runs on
+    function showCompute(compute) {
+        document.getElementById('hardwareText').textContent = !compute ? '' : compute === 'this computer' ? 'Runs on the CPU' : `Runs on ${compute}`;
     }
-    checkHardwareHealth();
+    fetch('/api/health').then(r => r.json()).then(h => { if (!currentPitchData) showCompute(h.compute); }).catch(() => {});
 
     // 4. Play / Pause & Scrubber Synchronization
     playPauseBtn.addEventListener('click', () => {
@@ -436,9 +310,7 @@ document.addEventListener('DOMContentLoaded', () => {
     video.addEventListener('pause', () => updatePlayState(false));
 
     function updatePlayState(isPlaying) {
-        playPauseBtn.innerHTML = isPlaying 
-            ? '<i data-lucide="pause" class="w-5 h-5 fill-current"></i>' 
-            : '<i data-lucide="play" class="w-5 h-5 fill-current"></i>';
+        playPauseBtn.innerHTML = `<i data-lucide="${isPlaying ? 'pause' : 'play'}"></i>`;
         if (window.lucide) window.lucide.createIcons();
     }
 
@@ -477,12 +349,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // 6. Playback Speed Presets
     speedButtons.forEach(btn => {
         btn.addEventListener('click', () => {
-            speedButtons.forEach(b => {
-                b.classList.remove('bg-pitchcyan', 'text-black', 'font-bold', 'shadow-sm');
-                b.classList.add('text-slate-400', 'font-medium');
-            });
-            btn.classList.add('bg-pitchcyan', 'text-black', 'font-bold', 'shadow-sm');
-            btn.classList.remove('text-slate-400', 'font-medium');
+            press(speedButtons, btn);
             video.playbackRate = parseFloat(btn.getAttribute('data-speed')) || 1.0;
         });
     });
@@ -493,17 +360,16 @@ document.addEventListener('DOMContentLoaded', () => {
             customDistanceRow.classList.remove('hidden');
         } else {
             customDistanceRow.classList.add('hidden');
-            if (currentPitchData) {
-                applyStrikeZoneChanges();
-            }
+            settingsChanged();
         }
     });
+    [customDistanceInput, ballTypeSelect, captureFpsSelect, cleanVideoCheckbox, trimPitchCheckbox].forEach(el => el.addEventListener('change', settingsChanged));
 
-    customDistanceInput.addEventListener('change', () => {
-        if (currentPitchData) {
-            applyStrikeZoneChanges();
-        }
-    });
+    // Every setting takes effect at once: on the pitch being shown, or on the next one
+    function settingsChanged() {
+        document.getElementById('trimDistance').textContent = `${getSelectedDistance()} ft`;
+        if (currentPitchData?.trajectory?.length) applyStrikeZoneChanges();
+    }
 
     function getSelectedDistance() {
         if (distancePresetSelect.value === 'custom') {
@@ -515,29 +381,16 @@ document.addEventListener('DOMContentLoaded', () => {
     // 8. Streamline Theme Selection Chips
     themeChips.forEach(chip => {
         chip.addEventListener('click', () => {
-            themeChips.forEach(c => {
-                c.classList.remove('border-pitchcyan/60', 'text-white', 'font-bold');
-                c.classList.add('border-white/10', 'text-slate-400', 'font-semibold');
-            });
-            chip.classList.add('border-pitchcyan/60', 'text-white', 'font-bold');
-            chip.classList.remove('border-white/10', 'text-slate-400', 'font-semibold');
+            press(themeChips, chip);
             activeGraphicStyle = chip.getAttribute('data-theme');
-            if (currentPitchData) {
-                applyStrikeZoneChanges();
-            }
+            settingsChanged();
         });
     });
 
     // 9. Perspective Presets
     perspectiveButtons.forEach(btn => {
         btn.addEventListener('click', () => {
-            perspectiveButtons.forEach(b => {
-                b.classList.remove('bg-pitchcyan', 'text-black', 'font-bold');
-                b.classList.add('text-slate-400', 'font-semibold');
-            });
-            btn.classList.add('bg-pitchcyan', 'text-black', 'font-bold');
-            btn.classList.remove('text-slate-400', 'font-semibold');
-
+            press(perspectiveButtons, btn);
             activePerspective = btn.getAttribute('data-perspective');
             applyPerspectivePreset(activePerspective);
         });
@@ -608,6 +461,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function syncInteractiveBox() {
         if (!interactiveZoneBox || interactiveZoneBox.classList.contains('hidden')) return;
         const geom = getVideoRenderedGeometry();
+        if (!geom.renderW) return;  // the page is hidden; drawn when it is shown
         const screenX = geom.offsetX + (strikeZone.cx / geom.vidW) * geom.renderW;
         const screenY = geom.offsetY + (strikeZone.cy / geom.vidH) * geom.renderH;
         const screenW = (strikeZone.w / geom.vidW) * geom.renderW;
@@ -631,82 +485,53 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function checkLiveStrikeCall() {
         if (!currentPitchData?.plate_crossing || !zoneUserSet) return;  // no live call on a guessed box
-        const x_min = strikeZone.cx - (strikeZone.w / 2.0);
-        const x_max = strikeZone.cx + (strikeZone.w / 2.0);
-        const y_min = strikeZone.cy - (strikeZone.h / 2.0);
-        const y_max = strikeZone.cy + (strikeZone.h / 2.0);
-
-        const px = currentPitchData.plate_crossing.x;
-        const py = currentPitchData.plate_crossing.y;
-        const ballR = 1.45 * strikeZone.w / 17.0;  // baseball radius at zone scale (zone = 17in wide)
-
-        const isStrike = (px >= x_min - ballR) && (px <= x_max + ballR) &&
-                         (py >= y_min - ballR) && (py <= y_max + ballR);
-
-        updateCallState(isStrike);
+        const { x, y } = currentPitchData.plate_crossing;
+        updateCallState(marginInches(x, y, strikeZone) >= 0);
     }
 
+    const CALLS = { strike: 'Strike', ball: 'Ball', unset: 'No zone yet', missing: 'Ball not found', tracked: 'Ball tracked', none: '' };
+
     function updateCallState(isStrike, pitchDetected = true, zoneCalibrated = true) {
-        if (!pitchDetected || !zoneCalibrated) {
-            const text = pitchDetected ? 'SET ZONE' : 'NO PITCH';
-            sideCallBadge.textContent = text;
-            sideCallBadge.className = 'text-xs font-black uppercase px-2.5 py-0.5 rounded-md bg-slate-500/20 text-slate-300 border border-slate-500/40';
-            sideZoneCallStatus.textContent = text;
-            sideZoneCallStatus.className = 'font-black text-slate-300 uppercase text-[11px]';
-            if (dockCallStatus) {
-                dockCallStatus.textContent = text;
-                dockCallStatus.className = 'text-[10px] font-black px-2 py-0.5 rounded uppercase bg-slate-500/20 text-slate-300 border border-slate-500/30';
-            }
-            interactiveZoneBox.classList.remove('is-strike', 'is-ball');
-            overlayCallText.textContent = text;
-            overlayCallText.className = 'text-xs font-black tracking-wider uppercase px-2 py-0.5 rounded bg-slate-500/20 text-slate-300 border border-slate-500/40';
-            return;
-        }
+        const normal = activeTrackingMode === 'normal' || currentPitchData?.mode === 'normal';
+        setCall(!pitchDetected ? 'missing' : normal ? 'tracked' : !zoneCalibrated ? 'unset' : isStrike ? 'strike' : 'ball');
+    }
 
-        if (activeTrackingMode === 'normal' || currentPitchData?.mode === 'normal') {
-            const text = 'TRACKED';
-            sideCallBadge.textContent = text;
-            sideCallBadge.className = 'text-xs font-black uppercase px-2.5 py-0.5 rounded-md bg-pitchcyan/20 text-pitchcyan border border-pitchcyan/40';
-            sideZoneCallStatus.textContent = 'BALL TRACKED';
-            sideZoneCallStatus.className = 'font-black text-pitchcyan uppercase text-[11px]';
-            if (dockCallStatus) {
-                dockCallStatus.textContent = 'TRACKED';
-                dockCallStatus.className = 'text-[10px] font-black px-2 py-0.5 rounded uppercase bg-pitchcyan/20 text-pitchcyan border border-pitchcyan/30';
-            }
-            interactiveZoneBox.classList.remove('is-strike', 'is-ball');
-            overlayCallText.textContent = text;
-            overlayCallText.className = 'text-xs font-black tracking-wider uppercase px-2 py-0.5 rounded bg-pitchcyan/20 text-pitchcyan border border-pitchcyan/40';
-            return;
-        }
+    function setCall(call) {
+        [sideCallBadge, dockCallStatus, overlayCallText].forEach(el => {
+            el.textContent = CALLS[call];
+            el.dataset.call = call;
+        });
+        interactiveZoneBox.classList.toggle('is-strike', call === 'strike');
+        interactiveZoneBox.classList.toggle('is-ball', call === 'ball');
+        drawZonePlot(call);
+    }
 
-        const text = isStrike ? 'STRIKE' : 'BALL';
-        
-        // Sidebar Badge
-        sideCallBadge.textContent = text;
-        if (isStrike) {
-            sideCallBadge.className = 'text-xs font-black uppercase px-2.5 py-0.5 rounded-md bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 glow-emerald';
-            sideZoneCallStatus.textContent = 'STRIKE (In Zone)';
-            sideZoneCallStatus.className = 'font-black text-emerald-400 uppercase text-[11px]';
-            dockCallStatus.textContent = 'IN ZONE';
-            dockCallStatus.className = 'text-[10px] font-black px-2 py-0.5 rounded uppercase bg-emerald-500/20 text-emerald-400 border border-emerald-500/30';
-            interactiveZoneBox.classList.add('is-strike');
-            interactiveZoneBox.classList.remove('is-ball');
+    // Where the ball crossed, to scale (inches), as the camera sees it
+    const zonePlot = document.getElementById('zonePlot');
+    const zoneResultText = document.getElementById('zoneResultText');
+
+    function drawZonePlot(call) {
+        const called = call === 'strike' || call === 'ball';
+        const h = called ? clamp(strikeZone.h * 17 / strikeZone.w, 8, 28) : 19;
+        zonePlot.replaceChildren();
+        draw(zonePlot, 'rect', { class: 'zone', x: -8.5, y: -h / 2, width: 17, height: h });
+        [-1, 1].forEach(s => {
+            draw(zonePlot, 'line', { class: 'thirds', x1: s * 17 / 6, x2: s * 17 / 6, y1: -h / 2, y2: h / 2 });
+            draw(zonePlot, 'line', { class: 'thirds', x1: -8.5, x2: 8.5, y1: s * h / 6, y2: s * h / 6 });
+        });
+        draw(zonePlot, 'polygon', { class: 'plate', points: '-8.5,16.5 8.5,16.5 8.5,17.2 0,18.6 -8.5,17.2' });
+        if (called) {
+            const { x, y } = currentPitchData.plate_crossing, s = 17 / strikeZone.w;
+            const bx = clamp((x - strikeZone.cx) * s, -18, 18), by = clamp((y - strikeZone.cy) * s, -15, 15);
+            draw(zonePlot, 'circle', { class: 'ball', cx: bx, cy: by, r: BALL_R_IN, 'data-call': call });
+            const margin = Math.abs(marginInches(x, y, strikeZone));
+            zoneResultText.textContent = `${CALLS[call]} by ${margin.toFixed(1)} in${margin < 1 ? '. Too close to be sure from video' : ''}`;
         } else {
-            sideCallBadge.className = 'text-xs font-black uppercase px-2.5 py-0.5 rounded-md bg-rose-500/20 text-rose-400 border border-rose-500/40 glow-red';
-            sideZoneCallStatus.textContent = 'BALL (Outside Zone)';
-            sideZoneCallStatus.className = 'font-black text-rose-400 uppercase text-[11px]';
-            dockCallStatus.textContent = 'OUT OF ZONE';
-            dockCallStatus.className = 'text-[10px] font-black px-2 py-0.5 rounded uppercase bg-rose-500/20 text-rose-400 border border-rose-500/30';
-            interactiveZoneBox.classList.add('is-ball');
-            interactiveZoneBox.classList.remove('is-strike');
-        }
-
-        // On-Video Overlay Call
-        overlayCallText.textContent = text;
-        if (isStrike) {
-            overlayCallText.className = 'text-xs font-black tracking-wider uppercase px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 glow-emerald';
-        } else {
-            overlayCallText.className = 'text-xs font-black tracking-wider uppercase px-2 py-0.5 rounded bg-rose-500/20 text-rose-400 border border-rose-500/40 glow-red';
+            zoneResultText.textContent = {
+                unset: 'Set the strike zone to get a strike or ball call.',
+                missing: 'Mark a shorter part around the pitch, or check the ball and distance in Setup.',
+                tracked: 'Any throw has no strike zone. Choose Pitches in Setup to get a call.',
+            }[call] || 'The call appears here after a pitch is tracked.';
         }
     }
 
@@ -717,20 +542,34 @@ document.addEventListener('DOMContentLoaded', () => {
         if (calibrating && !isZoneCalibrating) zoneBeforeEdit = { zone: { ...strikeZone }, userSet: zoneUserSet, batterHeight };
         if (!calibrating) setTaps(null);
         isZoneCalibrating = calibrating;
-        if (isZoneCalibrating) {
+        interactiveZoneBox.classList.toggle('hidden', !calibrating);
+        zoneCalibrationDock.classList.toggle('hidden', !calibrating);
+        videoZoneToggleBtn.setAttribute('aria-pressed', String(calibrating));
+        if (calibrating) {
             video.pause();
-            interactiveZoneBox.classList.remove('hidden');
-            zoneCalibrationDock.classList.remove('hidden');
-            videoZoneToggleBtn.classList.add('bg-pitchcyan', 'text-black');
-            videoZoneToggleBtn.classList.remove('bg-slate-800', 'text-pitchcyan');
             syncInteractiveBox();
-        } else {
-            interactiveZoneBox.classList.add('hidden');
-            zoneCalibrationDock.classList.add('hidden');
-            videoZoneToggleBtn.classList.remove('bg-pitchcyan', 'text-black');
-            videoZoneToggleBtn.classList.add('bg-slate-800', 'text-pitchcyan');
         }
+        // the clean video while setting the zone: the saved one has the old zone and the ball's path drawn over the plate
+        if (calibrating && sourceUrl && renderedUrl && !trimPitchCheckbox.checked) showVideo(sourceUrl);
+        else if (!calibrating && video.src === sourceUrl) showVideo(renderedUrl);
     }
+
+    let sourceUrl = null, renderedUrl = null;  // the user's own clip (object URL) and the server's rendered one
+
+    function showVideo(url) {  // the same moment, in the other file
+        if (!url || video.src === url) return;
+        const at = video.currentTime;
+        video.src = url;
+        updatePlayState(false);  // a new source drops the pending pause event
+        video.addEventListener('loadedmetadata', () => { if (video.src === url) video.currentTime = at; }, { once: true });
+    }
+
+    video.addEventListener('error', () => {  // the browser can't play the phone's format: stay with the rendered video
+        if (sourceUrl && video.src === sourceUrl) {
+            sourceUrl = null;
+            showVideo(renderedUrl);
+        }
+    });
 
     videoZoneToggleBtn.addEventListener('click', () => setCalibrationMode(!isZoneCalibrating));
     calibrateZoneSidebarBtn.addEventListener('click', () => setCalibrationMode(!isZoneCalibrating));
@@ -805,7 +644,7 @@ document.addEventListener('DOMContentLoaded', () => {
         setZone({ ...strikeZone, h: zoneH, cy: plateY - 0.27 * h * ppi - zoneH / 2 }, zoneUserSet);
     });
 
-    window.addEventListener('resize', () => { applyZoom(currentZoom, false); syncInteractiveBox(); drawTapMarkers(); });
+    new ResizeObserver(() => { applyZoom(currentZoom, false); syncInteractiveBox(); drawTapMarkers(); }).observe(videoDropZone);
 
     // 13. Zoom & pan. The stage maps point p to pan + p * zoom, so any point can be held still while zooming
     let currentZoom = 1.0;
@@ -823,7 +662,7 @@ document.addEventListener('DOMContentLoaded', () => {
         currentZoom = next;
         const zoomed = next > 1;
 
-        videoStage.style.transition = smooth ? 'transform 0.25s cubic-bezier(0.16, 1, 0.3, 1)' : 'none';
+        videoStage.style.transition = smooth ? 'transform 0.25s cubic-bezier(0.22, 1, 0.36, 1)' : 'none';
         videoStage.style.transformOrigin = '0 0';
         videoStage.style.transform = `translate(${panX}px, ${panY}px) scale(${next})`;
         videoStage.style.setProperty('--zoom', next);  // zone border and handles keep their on-screen size
@@ -831,8 +670,7 @@ document.addEventListener('DOMContentLoaded', () => {
         videoDropZone.style.cursor = zoomed ? 'grab' : 'default';
         zoomControlDock.classList.toggle('hidden', !zoomed);
         zoomLevelDisplay.textContent = `${next.toFixed(1)}x`;
-        ['bg-pitchcyan', 'text-black', 'font-bold'].forEach(c => zoneZoomToggleBtn.classList.toggle(c, zoomed));
-        zoneZoomToggleBtn.classList.toggle('text-slate-300', !zoomed);
+        zoneZoomToggleBtn.setAttribute('aria-pressed', String(zoomed));
     }
 
     function toggleZoneZoom() {
@@ -890,19 +728,13 @@ document.addEventListener('DOMContentLoaded', () => {
         panStart = null;
     }));
 
-    // 13. HUD Visibility Toggle
-    toggleHudBtn.addEventListener('click', () => {
-        isHudVisible = !isHudVisible;
-        if (isHudVisible) {
-            videoOverlayPill.classList.remove('opacity-0');
-            videoOverlayCall.classList.remove('opacity-0');
-            toggleHudBtn.classList.add('text-pitchcyan');
-        } else {
-            videoOverlayPill.classList.add('opacity-0');
-            videoOverlayCall.classList.add('opacity-0');
-            toggleHudBtn.classList.remove('text-pitchcyan');
-        }
-    });
+    // 13b. Speed and call shown over the video
+    function showLabels() {
+        const show = isHudVisible && Boolean(currentPitchData);
+        [videoOverlayPill, videoOverlayCall].forEach(el => el.classList.toggle('is-off', !show));
+        toggleHudBtn.setAttribute('aria-pressed', String(isHudVisible));
+    }
+    toggleHudBtn.addEventListener('click', () => { isHudVisible = !isHudVisible; showLabels(); });
 
     // 14. Update UI with Telemetry Results
     function updateTelemetry(data) {
@@ -911,77 +743,52 @@ document.addEventListener('DOMContentLoaded', () => {
         // Dismiss empty state
         if (emptyState) emptyState.classList.add('hidden');
 
-        // Hero Velocity (Release & Plate with Drag)
-        heroVelocityVal.textContent = data.velocity_mph.toFixed(1);
-        heroVelocityKmh.textContent = (data.velocity_kmh || (data.velocity_mph * 1.60934)).toFixed(1);
-        // flight time is whole frames: one frame of error moves speed by this much
-        const heroVelocityPm = document.getElementById('heroVelocityPm');
-        if (heroVelocityPm) {
-            const lowFps = (data.fps || 30) < 60;
-            heroVelocityPm.textContent = data.velocity_pm_mph ? `±${data.velocity_pm_mph.toFixed(1)}${lowFps ? ' · low fps' : ''}` : '';
-            heroVelocityPm.title = lowFps ? 'Timing is counted in whole frames. Record at 60+ fps (240 fps slow-mo is best) for a tighter speed.' : 'One frame of timing error';
-        }
-
-        const plateMph = data.plate_velocity_mph || (data.velocity_mph * 0.95);
-        const plateKmh = data.plate_velocity_kmh || (plateMph * 1.60934);
-        if (plateVelocityVal) plateVelocityVal.textContent = plateMph.toFixed(1);
-        if (plateVelocityKmh) plateVelocityKmh.textContent = plateKmh.toFixed(1);
-
-        const dragLoss = ((data.velocity_mph - plateMph) / Math.max(1, data.velocity_mph)) * 100.0;
-        if (dragLossPct) dragLossPct.textContent = `-${dragLoss.toFixed(1)}%`;
-        
-        // Mathematical Proof Breakdown
-        const elapsedFrames = data.elapsed_frames || Math.round((data.flight_time_ms / 1000) * (data.fps || 30));
-        const fpsVal = data.fps || 30.0;
-        const timeSec = (data.flight_time_ms / 1000.0);
-        const distFt = getSelectedDistance();
-        const flightFt = data.effective_distance_ft || distFt;  // mound distance minus the release extension
-        const hwEl = document.getElementById('hardwareText');
-        if (hwEl && data.compute) hwEl.textContent = data.compute === 'this computer' ? 'Running on CPU' : data.compute;
-
-        if (proofFramesCount) proofFramesCount.textContent = `${elapsedFrames} frames`;
-        if (proofTimeStr) proofTimeStr.textContent = `${timeSec.toFixed(3)}s (${Math.round(data.flight_time_ms)} ms) [${elapsedFrames} frames @ ${fpsVal.toFixed(1)} fps]`;
-        if (proofDistStr) proofDistStr.textContent = `${flightFt.toFixed(1)} ft flight (${distFt.toFixed(1)} ft mound)`;
-        if (proofFormulaStr) {
-            const avgMph = flightFt / timeSec * 0.6818;
-            proofFormulaStr.textContent = !timeSec ? '—'
-                : data.measurement === '3d' ? `3D fit through plate + rubber = ${data.velocity_mph.toFixed(1)} MPH`
-                : `${flightFt.toFixed(1)} ft / ${timeSec.toFixed(3)}s × 0.6818 × ${(data.velocity_mph / avgMph).toFixed(2)} drag = ${data.velocity_mph.toFixed(1)} MPH`;
-        }
-
-        // Kinematics Micro-Cards
-        flightTimeVal.textContent = Math.round(data.flight_time_ms);
-        // break inches need a real scale: unknown until the zone is calibrated
-        const brk = (v) => data.zone_calibrated === false ? '—' : (v >= 0 ? '+' : '') + v.toFixed(1);
-        const is3d = data.measurement === '3d';
-        const setLabel = (id, text, title) => { const el = document.getElementById(id); if (el) { el.textContent = text; el.title = title; } };
-        setLabel('vertBreakLabel', is3d ? 'Induced Vert. Break (3D)' : 'Vertical Break (est.)',
-                 is3d ? '3D fit from plate + rubber taps: movement from spin, gravity removed. + = rise'
-                      : '2D estimate: how far the path bows on screen. Tap plate + rubber for 3D. + = drop');
-        setLabel('horzBreakLabel', is3d ? 'Horizontal Break (3D)' : 'Horizontal Break (est.)',
-                 is3d ? "3D fit: sideways movement from spin, + = catcher's right" : '2D estimate; tap plate + rubber for 3D');
-        setLabel('pitchTypeLabel', 'Pitch Type', is3d ? 'From 3D speed and break' : 'Needs plate + rubber taps (3D) to name the pitch');
-        vertBreakVal.textContent = brk(data.vert_break_in);
-        horzBreakVal.textContent = brk(data.horz_break_in);
-        
         const pitchDetected = data.pitch_detected ?? Boolean(data.trajectory?.length);
+        const put = (id, value) => { document.getElementById(id).textContent = pitchDetected ? value : '--'; };
+        const is3d = data.measurement === '3d';
+        const realFps = data.capture_fps || data.fps || 30;
+        const plateMph = data.plate_velocity_mph || data.velocity_mph;
+
+        put('heroVelocityVal', data.velocity_mph.toFixed(1));
+        put('heroVelocityKmh', (data.velocity_kmh || data.velocity_mph * 1.60934).toFixed(1));
+        put('plateVelocityVal', plateMph.toFixed(1));
+        put('flightTimeVal', Math.round(data.flight_time_ms));
+        document.getElementById('heroVelocityPm').textContent = pitchDetected && data.velocity_pm_mph ? `± ${data.velocity_pm_mph.toFixed(1)}` : '';
+        const speedHint = document.getElementById('speedHint');
+        speedHint.textContent = `Timed in whole frames at ${Math.round(realFps)} fps. Film at 60 fps or more for a closer figure.`;
+        speedHint.classList.toggle('hidden', !pitchDetected || realFps >= 59);
+
+        // How it was worked out
+        const timeSec = data.flight_time_ms / 1000;
+        const distFt = getSelectedDistance();
+        const flightFt = data.effective_distance_ft || distFt;  // the ball is let go in front of the mound
+        put('proofTimeStr', is3d ? `${timeSec.toFixed(3)} s to the plate` : `${data.elapsed_frames} frames at ${realFps.toFixed(0)} fps = ${timeSec.toFixed(3)} s`);
+        put('proofDistStr', `${flightFt.toFixed(1)} ft in the air (${distFt.toFixed(1)} ft less the pitcher's stride)`);
+        const avgMph = flightFt / timeSec * 0.6818;
+        put('proofFormulaStr', is3d ? '3D fit through the plate and mound taps'
+            : `${avgMph.toFixed(1)} mph average, ${data.velocity_mph.toFixed(1)} at release after adding back air drag`);
+        put('dragLossPct', `${(data.velocity_mph - plateMph).toFixed(1)} mph`);
+        if (data.compute) showCompute(data.compute);
+
+        // Break in inches needs a real scale: unknown until the zone is set
+        const brk = (v, plus, minus) => data.zone_calibrated === false ? 'Needs the zone' : `${Math.abs(v).toFixed(1)} in ${v >= 0 ? plus : minus}`;
+        put('vertBreakVal', is3d ? brk(data.vert_break_in, 'rise', 'drop') : brk(data.vert_break_in, 'down', 'up'));
+        put('horzBreakVal', is3d ? brk(data.horz_break_in, 'to the right', 'to the left') : brk(data.horz_break_in, 'right', 'left'));
+        const label = (id, text, title) => { const el = document.getElementById(id); el.textContent = text; el.title = title; };
+        label('vertBreakLabel', is3d ? 'Vertical break, spin only' : 'Vertical bend, estimate',
+              is3d ? 'Movement from spin, with gravity taken out' : 'How far the path bends on screen. Tap the plate and the mound for a 3D measurement');
+        label('horzBreakLabel', is3d ? 'Sideways break' : 'Sideways bend, estimate',
+              is3d ? "Movement from spin, seen from behind the plate" : 'How far the path bends on screen. Tap the plate and the mound for a 3D measurement');
         const isNormal = activeTrackingMode === 'normal' || data.mode === 'normal';
-        const tag = pitchDetected ? (data.pitch_tag || (isNormal ? 'Ball Flight' : 'Pitch')) : 'No Pitch';
-        sidePitchType.textContent = tag;
+        sidePitchType.textContent = !pitchDetected ? '--' : is3d ? data.pitch_tag : isNormal ? 'Any throw' : 'Needs plate and mound taps';
 
         if (data.mode) {
             setTrackingMode(data.mode);
         }
 
-        // On-Video Glassmorphism Overlay
-        overlayPitchNum.textContent = isNormal ? 'BALL FLIGHT' : `PITCH #${data.pitch_number || 1}`;
-        overlayPitchTag.textContent = tag;
-        overlayVelocityVal.textContent = data.velocity_mph.toFixed(1);
-        
-        if (isHudVisible) {
-            videoOverlayPill.classList.remove('opacity-0');
-            videoOverlayCall.classList.remove('opacity-0');
-        }
+        overlayPitchNum.textContent = isNormal ? 'Throw' : `Pitch ${data.pitch_number || 1}`;
+        put('overlayVelocityVal', data.velocity_mph.toFixed(1));
+        showLabels();
 
         // Call State
         showServerCall(data);
@@ -1001,9 +808,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Switch video source to rendered result
         if (data.video_url) {
-            const cleanUrl = data.video_url + '?t=' + Date.now();
-            video.src = cleanUrl;
+            renderedUrl = new URL(`${data.video_url}?t=${Date.now()}`, location.href).href;
+            video.src = renderedUrl;
             downloadBtn.href = data.video_url;
+            downloadBtn.classList.remove('hidden');
             video.load();
             video.play().catch(() => {});
         }
@@ -1029,13 +837,13 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
         if (!currentPitchData?.trajectory?.length) {
-            alert('A verified pitch is required before calibrating the strike zone.');
+            notify('Track a pitch first, then set its strike zone.');
             return;
         }
 
         rerendering = true;
         loadingOverlay.classList.remove('hidden');
-        loadingStatusText.textContent = 'Re-rendering Strike Zone & Streamline (~1s)...';
+        loadingStatusText.textContent = 'Updating the video';
 
         const ballType = ballTypeSelect?.value || 'auto';
         const trimPitch = trimPitchCheckbox?.checked ?? false;
@@ -1060,6 +868,7 @@ document.addEventListener('DOMContentLoaded', () => {
             hud_style: hudStyle,
             mode: activeTrackingMode,
             batter_height_in: batterHeight,
+            capture_fps: Number(captureFpsSelect.value) || null,
             ...(calibrationTaps || {}),
         };
 
@@ -1076,7 +885,7 @@ document.addEventListener('DOMContentLoaded', () => {
             updateTelemetry(data);
             setCalibrationMode(false);
         } catch (err) {
-            alert('Re-render error: ' + err.message);
+            notify(`The video could not be updated. ${err.message}`);
         } finally {
             rerendering = false;
             loadingOverlay.classList.add('hidden');
@@ -1087,16 +896,16 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    // Apply = "this box is my zone"; theme / distance changes re-render without claiming a zone
-    applyZoneChangesBtn.addEventListener('click', () => { zoneUserSet = true; applyStrikeZoneChanges(); });
+    // Save = "this box is my zone"; other settings re-render without claiming a zone
     dockApplyBtn.addEventListener('click', () => { zoneUserSet = true; applyStrikeZoneChanges(); });
 
     // 15b. Calibration taps on a paused frame: plate front corners (17in) -> real zone;
-    // + rubber ends (24in, 60.5 ft away) -> 3D speed and break. Remembered for later re-renders of this clip.
+    // + rubber ends (a known distance away) -> 3D speed and break. Remembered for later re-renders of this clip.
     let plateTaps = null;  // null = not tapping; else points collected so far, in rendered-video pixels
     let calibrationTaps = null;  // {plate_corners, rubber_corners?} sent with every re-render once set
-    const TAP_STEPS = ['Tap plate: left front corner', 'Tap plate: right front corner',
-                       'Tap rubber: left end (click here to skip)', 'Tap rubber: right end (click here to skip)'];
+    const TAP_STEPS = ['Tap the left front corner of home plate', 'Tap the right front corner of home plate',
+                       'Now the mound: tap the left end of the pitching rubber, for 3D speed and break', 'Tap the right end of the pitching rubber'];
+    const dockHint = document.getElementById('dockHint');
 
     function clientToVideoPx(e) {
         const r = video.getBoundingClientRect();  // includes the zoom transform; video is object-fit: contain
@@ -1123,7 +932,8 @@ document.addEventListener('DOMContentLoaded', () => {
     function setTaps(taps) {
         plateTaps = taps;
         videoDropZone.classList.toggle('is-tapping', taps !== null);
-        dockTapPlateBtn.textContent = taps === null ? 'Tap plate' : TAP_STEPS[taps.length];
+        dockHint.textContent = taps === null ? 'Tap home plate for the exact size, or drag the box and its corners. Scroll to zoom in.' : TAP_STEPS[taps.length];
+        dockTapPlateBtn.textContent = taps === null ? 'Tap home plate' : taps.length < 2 ? 'Start again' : 'Skip the mound';
         drawTapMarkers();
     }
 
@@ -1164,8 +974,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const fmt = (s) => s >= 60 ? `${Math.floor(s / 60)}m ${String(Math.floor(s % 60)).padStart(2, '0')}s` : `${s.toFixed(1)}s`;
         const tick = setInterval(() => {
             const elapsed = (performance.now() - t0) / 1000;
-            const eta = pct >= 5 && pct < 100 ? ` · ~${fmt(elapsed * (100 - pct) / pct)} left` : '';
-            timer.textContent = `${pct}% · ${fmt(elapsed)} elapsed${eta}`;
+            const eta = pct >= 5 && pct < 100 ? `, about ${fmt(elapsed * (100 - pct) / pct)} left` : '';
+            timer.textContent = `${pct}%, ${fmt(elapsed)}${eta}`;
         }, 200);
         const poll = setInterval(async () => {
             try {
@@ -1173,14 +983,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (!res.ok) return;
                 const p = await res.json();
                 pct = p.pct;
-                bar.style.width = `${pct}%`;
-                loadingStatusText.textContent = `${p.stage}...`;
+                bar.style.setProperty('--done', pct / 100);
+                loadingStatusText.textContent = p.stage;
             } catch (e) { /* server busy; next poll */ }
         }, 1000);
         return () => {
             clearInterval(tick);
             clearInterval(poll);
-            bar.style.width = '0%';
+            bar.style.setProperty('--done', 0);
             timer.textContent = '';
             document.getElementById('loadingProgress').classList.add('hidden');
         };
@@ -1191,7 +1001,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Resolves to true once the clip has been processed
     async function uploadAndProcessVideo(file, pitchWindow = null, zone = null) {
         loadingOverlay.classList.remove('hidden');
-        loadingStatusText.textContent = 'Uploading...';
+        loadingStatusText.textContent = 'Sending the video';
         const jobId = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('');
         const stopProgress = startProgress(jobId);
 
@@ -1208,6 +1018,7 @@ document.addEventListener('DOMContentLoaded', () => {
         formData.append('hud_style', cleanVideoCheckbox?.checked ? 'none' : 'minimal_badge');
         formData.append('mode', activeTrackingMode);
         formData.append('job_id', jobId);
+        if (captureFpsSelect.value) formData.append('capture_fps', captureFpsSelect.value);
         if (pitchWindow) {
             formData.append('start_s', pitchWindow.start);
             formData.append('end_s', pitchWindow.end);
@@ -1227,10 +1038,10 @@ document.addEventListener('DOMContentLoaded', () => {
             pitchCount++;
             updateTelemetry(data);
             const took = document.getElementById('processingTimeVal');
-            if (took && data.processing_time_s != null) took.textContent = `Processed in ${data.processing_time_s.toFixed(1)}s on ${data.compute || 'this computer'}`;
+            if (took && data.processing_time_s != null) took.textContent = `Tracked in ${data.processing_time_s.toFixed(1)} s`;
             return true;
         } catch (error) {
-            alert(`Error: ${error.message}`);
+            notify(`The pitch could not be tracked. ${error.message}`);
             return false;
         } finally {
             stopProgress();
@@ -1248,7 +1059,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function stageClip(file) {
         if (!loadingOverlay.classList.contains('hidden')) {
-            alert('Please wait for the current clip to finish.');
+            notify('Please wait for the current clip to finish.');
             return;
         }
         switchView('studio');
@@ -1258,6 +1069,10 @@ document.addEventListener('DOMContentLoaded', () => {
             const { width, height } = currentPitchData.video_resolution;
             keptZone = { cx: strikeZone.cx / width, cy: strikeZone.cy / height, w: strikeZone.w / width, h: strikeZone.h / height, ratio: width / height };
         }
+        renderedUrl = null;
+        downloadBtn.classList.add('hidden');
+        if (sourceUrl) URL.revokeObjectURL(sourceUrl);
+        sourceUrl = null;
         currentPitchData = null;  // the last pitch's size, frame rate and zone don't apply to this clip
         zoneUserSet = false;
         keepZoneLabel.classList.add('hidden');  // offered again once the new clip's shape is known to match
@@ -1265,6 +1080,8 @@ document.addEventListener('DOMContentLoaded', () => {
         pendingClip = { file, url: URL.createObjectURL(file), start: 0, end: null };
         calibrationTaps = null;  // taps belong to the previous clip's camera
         if (emptyState) emptyState.classList.add('hidden');
+        showLabels();
+        setCall('none');
         video.src = pendingClip.url;
         video.load();
         document.getElementById('trimStartVal').textContent = '0.00s';
@@ -1283,22 +1100,28 @@ document.addEventListener('DOMContentLoaded', () => {
             y_min: (z.cy - z.h / 2) * video.videoHeight, y_max: (z.cy + z.h / 2) * video.videoHeight,
         };
         if (useWindow && !(end > clip.start)) {
-            alert('Set the end after the start.');
+            notify('The end has to be after the start.');
             return;
         }
         trimDock.classList.add('hidden');
         pendingClip = null;
         uploadAndProcessVideo(clip.file, useWindow ? { start: clip.start, end } : null, zone).then(ok => {
+            if (ok) {
+                sourceUrl = clip.url;
+                return;
+            }
             URL.revokeObjectURL(clip.url);
-            if (!ok) stageClip(clip.file);  // failed: ready to try again without choosing the file again
+            stageClip(clip.file);  // failed: ready to try again without choosing the file again
         });
     }
 
     video.addEventListener('loadedmetadata', () => {
+        if (video.videoWidth) videoDropZone.style.setProperty('--ar', `${video.videoWidth} / ${video.videoHeight}`);  // upright phone clips get the height they need
         const sameShape = keptZone && Math.abs(video.videoWidth / video.videoHeight / keptZone.ratio - 1) < 0.01;
         keepZoneLabel.classList.toggle('hidden', !(pendingClip && sameShape));
     });
 
+    document.getElementById('trimSetupBtn').addEventListener('click', () => document.getElementById('setupCard').scrollIntoView({ block: 'center' }));
     document.getElementById('trimStartBtn').addEventListener('click', () => {
         if (!pendingClip) return;
         pendingClip.start = video.currentTime;
@@ -1323,14 +1146,14 @@ document.addEventListener('DOMContentLoaded', () => {
     ['dragenter', 'dragover'].forEach(name => {
         videoDropZone.addEventListener(name, (e) => {
             e.preventDefault();
-            videoDropZone.classList.add('border-pitchcyan');
+            videoDropZone.classList.add('is-over');
         });
     });
 
     ['dragleave', 'drop'].forEach(name => {
         videoDropZone.addEventListener(name, (e) => {
             e.preventDefault();
-            videoDropZone.classList.remove('border-pitchcyan');
+            videoDropZone.classList.remove('is-over');
         });
     });
 
@@ -1344,17 +1167,19 @@ document.addEventListener('DOMContentLoaded', () => {
     samplePitchBtn.addEventListener('click', async () => {
         switchView('studio');
         loadingOverlay.classList.remove('hidden');
-        loadingStatusText.textContent = 'Processing Demo Pitch...';
+        loadingStatusText.textContent = 'Tracking the demo pitch';
         try {
             const response = await fetch('/api/sample');
             if (!response.ok) throw new Error('Failed to load sample pitch');
             const data = await response.json();
             calibrationTaps = null;  // taps belong to the previous clip's camera
-            pendingClip = null;
+            if (sourceUrl) URL.revokeObjectURL(sourceUrl);
+            if (pendingClip) URL.revokeObjectURL(pendingClip.url);
+            sourceUrl = pendingClip = null;
             trimDock.classList.add('hidden');
             updateTelemetry(data);
         } catch (err) {
-            alert('Could not load demo pitch: ' + err.message);
+            notify(`The demo pitch could not be loaded. ${err.message}`);
         } finally {
             loadingOverlay.classList.add('hidden');
         }
@@ -1372,6 +1197,8 @@ document.addEventListener('DOMContentLoaded', () => {
             e.preventDefault();
             const step = e.shiftKey ? 10 : 1;
             setZone({ ...strikeZone, cx: strikeZone.cx + arrow[0] * step, cy: strikeZone.cy + arrow[1] * step });
+        } else if (e.code === 'Space' && e.target.matches('button:focus-visible, summary:focus-visible')) {
+            return;  // reached with the keyboard: Space presses it
         } else if (e.code === 'Space') {
             e.preventDefault();
             playPauseBtn.click();
@@ -1395,6 +1222,10 @@ document.addEventListener('DOMContentLoaded', () => {
             helpModal.classList.add('hidden');
         }
     });
+    setTaps(null);
+    setCall('none');
+    setTrackingMode('baseball');
+    settingsChanged();
 
     // 20. Help Modal
     helpModalBtn.addEventListener('click', () => helpModal.classList.remove('hidden'));
@@ -1408,7 +1239,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let scoreCurrentState = null;
 
     // DOM Elements
-    const scoreCard = document.getElementById('scoreCard');
+    const scoreBoard = document.getElementById('scoreBoard');
     const scoreNewBtn = document.getElementById('scoreNewBtn');
     const scoreSetup = document.getElementById('scoreSetup');
     const scoreAway = document.getElementById('scoreAway');
@@ -1419,7 +1250,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const scoreInningLabel = document.getElementById('scoreInningLabel');
     const scoreCount = document.getElementById('scoreCount');
     const scoreOuts = document.getElementById('scoreOuts');
-    const scoreDiamond = document.getElementById('scoreDiamond');
     const scoreLine = document.getElementById('scoreLine');
     const scoreFinal = document.getElementById('scoreFinal');
     const scorePitchButtons = document.querySelectorAll('[data-pitch]');
@@ -1457,7 +1287,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const batterABsVal = document.getElementById('batterABsVal');
     const batterHitsVal = document.getElementById('batterHitsVal');
     const batterAvgVal = document.getElementById('batterAvgVal');
-    const batterRunsVal = document.getElementById('batterRunsVal');
+    const batterHRsVal = document.getElementById('batterHRsVal');
     const batterKsVal = document.getElementById('batterKsVal');
     const batterBBsVal = document.getElementById('batterBBsVal');
 
@@ -1543,44 +1373,20 @@ document.addEventListener('DOMContentLoaded', () => {
             if (scoreSetup) scoreSetup.classList.remove('hidden');
             if (scoreDisplay) scoreDisplay.classList.add('hidden');
             if (scoreConfirm) scoreConfirm.classList.add('hidden');
-            if (scoreExport) {
-                scoreExport.href = '#';
-                scoreExport.classList.add('pointer-events-none', 'opacity-40');
-            }
-            if (scoreLog) {
-                while (scoreLog.firstChild) scoreLog.removeChild(scoreLog.firstChild);
-            }
-            if (scoreBallByBallFeed) {
-                while (scoreBallByBallFeed.firstChild) scoreBallByBallFeed.removeChild(scoreBallByBallFeed.firstChild);
-                const emptyCard = document.createElement('div');
-                emptyCard.className = 'p-3 rounded-lg bg-slate-900/60 border border-white/5 text-center text-xs text-slate-400';
-                emptyCard.textContent = 'Match initialized. Pitch decisions and plate outcomes will stream live ball-by-ball.';
-                scoreBallByBallFeed.appendChild(emptyCard);
-            }
-            if (pitcherPitchesVal) pitcherPitchesVal.textContent = '0';
-            if (pitcherStrikesVal) pitcherStrikesVal.textContent = '0 / 0';
-            if (pitcherStrikeRateVal) pitcherStrikeRateVal.textContent = '0.0%';
-            if (pitcherKsVal) pitcherKsVal.textContent = '0';
-            if (pitcherBBsVal) pitcherBBsVal.textContent = '0';
-            if (pitcherRAsVal) pitcherRAsVal.textContent = '0';
-
-            if (batterABsVal) batterABsVal.textContent = '0';
-            if (batterHitsVal) batterHitsVal.textContent = '0';
-            if (batterAvgVal) batterAvgVal.textContent = '.000';
-            if (batterRunsVal) batterRunsVal.textContent = '0';
-            if (batterKsVal) batterKsVal.textContent = '0';
-            if (batterBBsVal) batterBBsVal.textContent = '0';
-
-            if (studioMatchTitle) studioMatchTitle.textContent = 'Away vs Home';
-            if (studioMatchInning) studioMatchInning.textContent = '▲ 1';
-            if (studioMatchCount) studioMatchCount.textContent = '0-0';
-            if (studioMatchOuts) studioMatchOuts.textContent = '0 Outs';
-            if (studioMatchScore) studioMatchScore.textContent = '0 - 0';
+            [scoreBoard, scoreExport, scoreNewBtn].forEach(el => el.classList.add('hidden'));
+            scoreLog.replaceChildren();
+            scoreComputePlayerStats(null);
+            scoreRenderBallByBall(null);
+            studioMatchTitle.textContent = 'Scorebook';
+            studioMatchScore.textContent = '';
+            studioMatchState.textContent = 'No game running. Start one to keep score with your pitches.';
             return;
         }
 
         if (scoreSetup) scoreSetup.classList.add('hidden');
         if (scoreDisplay) scoreDisplay.classList.remove('hidden');
+        [scoreBoard, scoreExport, scoreNewBtn].forEach(el => el.classList.remove('hidden'));
+        scoreSwapPlayers(state.top);
 
         // 1. Inning label
         if (scoreInningLabel) {
@@ -1600,56 +1406,19 @@ document.addEventListener('DOMContentLoaded', () => {
             for (let i = 0; i < 3; i++) {
                 const dot = document.createElement('span');
                 const isOut = i < state.outs;
-                dot.className = isOut
-                    ? 'w-2.5 h-2.5 rounded-full bg-rose-500 shadow-sm shadow-rose-500/50'
-                    : 'w-2.5 h-2.5 rounded-full bg-slate-700';
+                if (isOut) dot.className = 'is-out';
                 scoreOuts.appendChild(dot);
             }
         }
 
         // 4. Diamond SVG bases
-        const base0 = document.getElementById('scoreBase0');
-        const base1 = document.getElementById('scoreBase1');
-        const base2 = document.getElementById('scoreBase2');
-        if (base0) {
-            const isOcc0 = Boolean(state.bases && state.bases[0]);
-            base0.setAttribute('fill', isOcc0 ? '#00f3ff' : 'rgba(255,255,255,0.2)');
-            if (isOcc0) {
-                base0.classList.add('base-occupied');
-                base0.classList.remove('base-empty');
-            } else {
-                base0.classList.remove('base-occupied');
-                base0.classList.add('base-empty');
-            }
-        }
-        if (base1) {
-            const isOcc1 = Boolean(state.bases && state.bases[1]);
-            base1.setAttribute('fill', isOcc1 ? '#00f3ff' : 'rgba(255,255,255,0.2)');
-            if (isOcc1) {
-                base1.classList.add('base-occupied');
-                base1.classList.remove('base-empty');
-            } else {
-                base1.classList.remove('base-occupied');
-                base1.classList.add('base-empty');
-            }
-        }
-        if (base2) {
-            const isOcc2 = Boolean(state.bases && state.bases[2]);
-            base2.setAttribute('fill', isOcc2 ? '#00f3ff' : 'rgba(255,255,255,0.2)');
-            if (isOcc2) {
-                base2.classList.add('base-occupied');
-                base2.classList.remove('base-empty');
-            } else {
-                base2.classList.remove('base-occupied');
-                base2.classList.add('base-empty');
-            }
-        }
+        [0, 1, 2].forEach(i => document.getElementById(`scoreBase${i}`).classList.toggle('base-occupied', Boolean(state.bases && state.bases[i])));
 
         // 5. Final game banner
         if (scoreFinal) {
             if (state.over) {
                 const winnerName = state.winner === 'away' ? state.away : (state.winner === 'home' ? state.home : 'Tied');
-                scoreFinal.textContent = `Final: ${winnerName} ${state.runs[0]} - ${state.runs[1]}`;
+                scoreFinal.textContent = `Final score ${state.runs[0]}-${state.runs[1]}, ${state.winner === 'away' || state.winner === 'home' ? `${winnerName} win` : 'tied'}`;
                 scoreFinal.classList.remove('hidden');
             } else {
                 scoreFinal.textContent = '';
@@ -1667,21 +1436,17 @@ document.addEventListener('DOMContentLoaded', () => {
             // thead
             const thead = document.createElement('thead');
             const headRow = document.createElement('tr');
-            headRow.className = 'border-b border-white/10 text-[10px] text-slate-400 font-semibold';
 
             const thTeam = document.createElement('th');
-            thTeam.className = 'py-1 px-2 text-left';
             thTeam.textContent = 'Team';
             headRow.appendChild(thTeam);
 
             for (let c = 1; c <= totalCols; c++) {
                 const th = document.createElement('th');
-                th.className = 'py-1 px-1 font-mono';
                 th.textContent = String(c);
                 headRow.appendChild(th);
             }
             const thR = document.createElement('th');
-            thR.className = 'py-1 px-2 font-mono font-bold text-white';
             thR.textContent = 'R';
             headRow.appendChild(thR);
             thead.appendChild(headRow);
@@ -1694,15 +1459,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
             // Away row
             const trAway = document.createElement('tr');
-            trAway.className = 'border-b border-white/5 text-[11px]';
             const tdAwayName = document.createElement('td');
-            tdAwayName.className = 'py-1 px-2 text-left font-bold text-white truncate max-w-[80px]';
             tdAwayName.textContent = state.away || 'Away';
             trAway.appendChild(tdAwayName);
 
             for (let c = 0; c < totalCols; c++) {
                 const td = document.createElement('td');
-                td.className = 'py-1 px-1 font-mono text-slate-300';
                 if (c < awayLine.length) {
                     td.textContent = String(awayLine[c]);
                 } else if (state.over || state.inning > c + 1 || (state.inning === c + 1 && !state.top)) {
@@ -1713,22 +1475,18 @@ document.addEventListener('DOMContentLoaded', () => {
                 trAway.appendChild(td);
             }
             const tdAwayR = document.createElement('td');
-            tdAwayR.className = 'py-1 px-2 font-mono font-bold text-pitchcyan';
             tdAwayR.textContent = String(state.runs ? state.runs[0] : 0);
             trAway.appendChild(tdAwayR);
             tbody.appendChild(trAway);
 
             // Home row
             const trHome = document.createElement('tr');
-            trHome.className = 'text-[11px]';
             const tdHomeName = document.createElement('td');
-            tdHomeName.className = 'py-1 px-2 text-left font-bold text-white truncate max-w-[80px]';
             tdHomeName.textContent = state.home || 'Home';
             trHome.appendChild(tdHomeName);
 
             for (let c = 0; c < totalCols; c++) {
                 const td = document.createElement('td');
-                td.className = 'py-1 px-1 font-mono text-slate-300';
                 if (c < homeLine.length) {
                     td.textContent = String(homeLine[c]);
                 } else if (state.over && c >= (state.innings || 9) - 1 && homeLine.length <= c && state.runs[1] > state.runs[0]) {
@@ -1741,7 +1499,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 trHome.appendChild(td);
             }
             const tdHomeR = document.createElement('td');
-            tdHomeR.className = 'py-1 px-2 font-mono font-bold text-pitchcyan';
             tdHomeR.textContent = String(state.runs ? state.runs[1] : 0);
             trHome.appendChild(tdHomeR);
             tbody.appendChild(trHome);
@@ -1771,26 +1528,19 @@ document.addEventListener('DOMContentLoaded', () => {
 
         scoreBaseButtons.forEach((btn, idx) => {
             const isOcc = Boolean(state.bases && state.bases[idx]);
-            btn.dataset.active = isOcc ? 'true' : 'false';
-            if (isOcc) {
-                btn.classList.add('bg-pitchcyan', 'text-black', 'border-pitchcyan');
-                btn.classList.remove('bg-slate-800', 'text-slate-300', 'border-white/10');
-            } else {
-                btn.classList.remove('bg-pitchcyan', 'text-black', 'border-pitchcyan');
-                btn.classList.add('bg-slate-800', 'text-slate-300', 'border-white/10');
-            }
+            btn.setAttribute('aria-pressed', String(isOcc));
         });
 
         // 8. Confirm bar state sync if open
         const confirmButtons = [scoreConfirmAdd, scoreConfirmFoul, scoreConfirmInPlay, scoreConfirmHbp, scoreConfirmSkip];
         if (state.over) {
             if (scoreConfirmText && scoreConfirm && !scoreConfirm.classList.contains('hidden')) {
-                scoreConfirmText.textContent = "Game Over: Pitch not added";
+                scoreConfirmText.textContent = "The game is over, so this pitch was not added";
             }
             confirmButtons.forEach(btn => { if (btn) btn.disabled = true; });
         } else if (state.awaiting_play) {
             if (scoreConfirmText && scoreConfirm && !scoreConfirm.classList.contains('hidden')) {
-                scoreConfirmText.textContent = "Resolve ball in play before next pitch";
+                scoreConfirmText.textContent = "Say what happened to the ball in play first, in the scorebook";
             }
             confirmButtons.forEach(btn => { if (btn) btn.disabled = true; });
         } else {
@@ -1800,11 +1550,6 @@ document.addEventListener('DOMContentLoaded', () => {
         // 9. Game Log & CSV Export (Phase D)
         if (scoreExport) {
             scoreExport.href = scoreCurrentGameId ? `/api/games/${scoreCurrentGameId}/export.csv` : '#';
-            if (scoreCurrentGameId) {
-                scoreExport.classList.remove('pointer-events-none', 'opacity-40');
-            } else {
-                scoreExport.classList.add('pointer-events-none', 'opacity-40');
-            }
         }
 
         if (scoreLog) {
@@ -1815,10 +1560,9 @@ document.addEventListener('DOMContentLoaded', () => {
             events.forEach(entry => {
                 const half = entry.top ? 'Top' : 'Bottom';
                 const count = `${entry.balls}-${entry.strikes}`;
-                const mphStr = entry.mph !== undefined && entry.mph !== null ? ` | ${entry.mph} mph` : '';
+                const mphStr = entry.mph != null ? `, ${entry.mph} mph` : '';
                 const item = document.createElement('div');
-                item.className = 'text-[11px] text-slate-300 py-0.5 border-b border-white/5 last:border-0 truncate font-mono';
-                item.textContent = `${half} ${entry.inning} | ${entry.kind} ${count}${mphStr}`;
+                item.textContent = `${half} ${entry.inning}, ${scoreKind(entry).toLowerCase()}, ${count}${mphStr}`;
                 scoreLog.appendChild(item);
             });
         }
@@ -1827,259 +1571,103 @@ document.addEventListener('DOMContentLoaded', () => {
         scoreComputePlayerStats(state);
         scoreRenderBallByBall(state);
 
-        // 11. Synchronize Studio Dugout Summary Card
-        if (studioMatchTitle) {
-            studioMatchTitle.textContent = `${state.away || 'Away'} vs ${state.home || 'Home'}`;
-        }
-        if (studioMatchInning) {
-            studioMatchInning.textContent = `${state.top ? '▲' : '▼'} ${state.inning || 1}`;
-        }
-        if (studioMatchCount) {
-            studioMatchCount.textContent = `${state.balls || 0}-${state.strikes || 0}`;
-        }
-        if (studioMatchOuts) {
-            studioMatchOuts.textContent = `${state.outs || 0} Outs`;
-        }
-        if (studioMatchScore) {
-            const awayR = state.runs ? state.runs[0] : 0;
-            const homeR = state.runs ? state.runs[1] : 0;
-            studioMatchScore.textContent = `${awayR} - ${homeR}`;
-        }
+        // 11. Short version on the pitch page
+        const runs = state.runs || [0, 0];
+        studioMatchTitle.textContent = `${state.away} at ${state.home}`;
+        studioMatchScore.textContent = `${runs[0]}-${runs[1]}`;
+        studioMatchState.textContent = state.over ? 'Final' : `${state.top ? 'Top' : 'Bottom'} ${state.inning}, count ${state.balls}-${state.strikes}, ${state.outs} out`;
     }
 
+    // The two teams have their own pitcher and batter, so the names change with the half inning
+    const scorePlayers = {};
+    let scorePlayersTop = null;
+    function scoreSwapPlayers(top) {
+        if (top === scorePlayersTop) return;
+        if (scorePlayersTop !== null) scorePlayers[scorePlayersTop] = [pitcherNameInput.value, batterNameInput.value];
+        [pitcherNameInput.value, batterNameInput.value] = scorePlayers[top] || ['', ''];
+        scorePlayersTop = top;
+    }
+
+    const SCORE_KINDS = {
+        ball: 'Ball', strike: 'Strike', foul: 'Foul', hbp: 'Hit by pitch', in_play: 'In play', out: 'Out', single: 'Single', double: 'Double',
+        triple: 'Triple', home_run: 'Home run', error: 'Error', sac_fly: 'Sacrifice fly', double_play: 'Double play', adjust: 'Correction',
+    };
+    function scoreKind(ev) {
+        return ev.kind === 'strike' && ev.strikes === 3 ? 'Strikeout' : ev.kind === 'ball' && ev.balls === 4 ? 'Walk' : SCORE_KINDS[ev.kind] || ev.kind;
+    }
+
+    // Stats of the named player, or of the whole side while no name is entered
     function scoreComputePlayerStats(state) {
-        let pitches = 0;
-        let strikes = 0;
-        let balls = 0;
-        let strikeouts = 0;
-        let walks = 0;
-        let runsAllowed = 0;
+        const all = (state && state.log) || [];
+        const scored = all.map((ev, i) => {  // runs that came in on this event
+            const side = ev.top ? 0 : 1;
+            return (ev.runs?.[side] || 0) - (all[i - 1]?.runs?.[side] || 0);
+        });
+        const pick = (role, name) => all.map((ev, i) => ({ ...ev, scored: scored[i], label: scoreKind(ev) }))
+            .filter(ev => ev.top === state.top && (!name || ev[role] === name));
+        const count = (events, ...labels) => events.filter(ev => labels.includes(ev.label)).length;
+        const HITS = ['Single', 'Double', 'Triple', 'Home run'];
 
-        let abs = 0;
-        let hits = 0;
-        let batterRuns = 0;
-        let batterKs = 0;
-        let batterBBs = 0;
+        const p = pick('pitcher', pitcherNameInput.value.trim());
+        const balls = count(p, 'Ball', 'Walk'), strikes = count(p, 'Strike', 'Strikeout', 'Foul', 'In play');
+        const pitches = balls + strikes + count(p, 'Hit by pitch');
+        pitcherPitchesVal.textContent = pitches;
+        pitcherStrikesVal.textContent = `${strikes} / ${balls}`;
+        pitcherStrikeRateVal.textContent = `${pitches ? Math.round(strikes / pitches * 100) : 0}%`;
+        pitcherKsVal.textContent = count(p, 'Strikeout');
+        pitcherBBsVal.textContent = count(p, 'Walk');
+        pitcherRAsVal.textContent = p.reduce((sum, ev) => sum + ev.scored, 0);
 
-        // the pitcher on the mound and the side at bat, not both teams mixed
-        const log = ((state && state.log) || []).filter(ev => ev.top === state.top);
-        for (let i = 0; i < log.length; i++) {
-            const ev = log[i];
-            const k = ev.kind;
-            if (k === 'ball') {
-                pitches++;
-                balls++;
-                if (ev.balls === 4) {
-                    walks++;
-                    batterBBs++;
-                }
-            } else if (k === 'strike') {
-                pitches++;
-                strikes++;
-                if (ev.strikes === 3) {
-                    strikeouts++;
-                    abs++;
-                    batterKs++;
-                }
-            } else if (k === 'foul') {
-                pitches++;
-                strikes++;
-            } else if (k === 'hbp') {
-                pitches++;  // on base, but not a walk
-            } else if (k === 'in_play') {
-                pitches++;
-                strikes++;
-            } else if (k === 'single' || k === 'double' || k === 'triple' || k === 'home_run') {
-                abs++;
-                hits++;
-                if (k === 'home_run') {
-                    batterRuns++;
-                }
-            } else if (k === 'out' || k === 'double_play' || k === 'error') {
-                abs++;
-            }
-        }
+        const b = pick('batter', batterNameInput.value.trim());
+        const hits = count(b, ...HITS), atBats = hits + count(b, 'Strikeout', 'Out', 'Double play', 'Error');
+        batterABsVal.textContent = atBats;
+        batterHitsVal.textContent = hits;
+        batterAvgVal.textContent = atBats ? (hits / atBats).toFixed(3).replace(/^0/, '') : '.000';
+        batterHRsVal.textContent = count(b, 'Home run');
+        batterKsVal.textContent = count(b, 'Strikeout');
+        batterBBsVal.textContent = count(b, 'Walk');
 
-        if (state && state.runs) {
-            runsAllowed = state.top ? (state.runs[0] || 0) : (state.runs[1] || 0);
-        }
-
-        const strikePct = pitches > 0 ? ((strikes / pitches) * 100).toFixed(1) + '%' : '0.0%';
-        const avg = abs > 0 ? (hits / abs).toFixed(3).replace(/^0/, '') : '.000';
-
-        if (pitcherPitchesVal) pitcherPitchesVal.textContent = String(pitches);
-        if (pitcherStrikesVal) pitcherStrikesVal.textContent = `${strikes} / ${balls}`;
-        if (pitcherStrikeRateVal) pitcherStrikeRateVal.textContent = strikePct;
-        if (pitcherKsVal) pitcherKsVal.textContent = String(strikeouts);
-        if (pitcherBBsVal) pitcherBBsVal.textContent = String(walks);
-        if (pitcherRAsVal) pitcherRAsVal.textContent = String(runsAllowed);
-
-        if (batterABsVal) batterABsVal.textContent = String(abs);
-        if (batterHitsVal) batterHitsVal.textContent = String(hits);
-        if (batterAvgVal) batterAvgVal.textContent = avg;
-        if (batterRunsVal) batterRunsVal.textContent = String(batterRuns);
-        if (batterKsVal) batterKsVal.textContent = String(batterKs);
-        if (batterBBsVal) batterBBsVal.textContent = String(batterBBs);
+        [['pitcher', 'pitcherNames'], ['batter', 'batterNames']].forEach(([role, id]) => {
+            const names = [...new Set(all.filter(ev => ev.top === state.top && ev[role]).map(ev => ev[role]))];
+            document.getElementById(id).replaceChildren(...names.map(n => { const o = document.createElement('option'); o.value = n; return o; }));
+        });
     }
 
     function scoreRenderBallByBall(state) {
-        if (!scoreBallByBallFeed) return;
-        while (scoreBallByBallFeed.firstChild) {
-            scoreBallByBallFeed.removeChild(scoreBallByBallFeed.firstChild);
-        }
-
         const log = (state && state.log) || [];
-        if (log.length === 0) {
-            const emptyCard = document.createElement('div');
-            emptyCard.className = 'p-3 rounded-lg bg-slate-900/60 border border-white/5 text-center text-xs text-slate-400';
-            emptyCard.textContent = 'Match initialized. Pitch decisions and plate outcomes will stream live ball-by-ball.';
-            scoreBallByBallFeed.appendChild(emptyCard);
+        const el = (tag, cls, text) => { const e = document.createElement(tag); e.className = cls; e.textContent = text; return e; };
+        if (!log.length) {
+            scoreBallByBallFeed.replaceChildren(el('p', 'muted', state ? 'The first pitch will show here.' : 'Pitches show here once a game is running.'));
             return;
         }
-
-        const pName = (pitcherNameInput && pitcherNameInput.value.trim()) || 'Pitcher';
-        const bName = (batterNameInput && batterNameInput.value.trim()) || 'Batter';
-
-        const recentEvents = log.slice().reverse();
-        recentEvents.forEach((ev, idx) => {
-            const seqNum = log.length - idx;
-            const card = document.createElement('div');
-            card.className = 'p-3 rounded-xl bg-slate-900/80 border border-white/10 hover:border-pitchcyan/30 transition flex flex-col gap-1.5 shadow-sm';
-
-            const headerRow = document.createElement('div');
-            headerRow.className = 'flex items-center justify-between text-[11px]';
-
-            const leftInfo = document.createElement('div');
-            leftInfo.className = 'flex items-center gap-2';
-
-            const seqBadge = document.createElement('span');
-            seqBadge.className = 'px-1.5 py-0.5 rounded bg-white/10 text-slate-300 font-mono font-bold text-[10px]';
-            seqBadge.textContent = `#${seqNum}`;
-            leftInfo.appendChild(seqBadge);
-
-            const inningText = document.createElement('span');
-            inningText.className = 'font-mono text-pitchcyan font-bold';
-            inningText.textContent = `${ev.top ? '▲' : '▼'} Inn ${ev.inning}`;
-            leftInfo.appendChild(inningText);
-
-            const dot = document.createElement('span');
-            dot.className = 'text-white/20';
-            dot.textContent = '•';
-            leftInfo.appendChild(dot);
-
-            const countText = document.createElement('span');
-            countText.className = 'font-mono text-slate-300';
-            countText.textContent = `Count ${ev.balls}-${ev.strikes}`;
-            leftInfo.appendChild(countText);
-
-            headerRow.appendChild(leftInfo);
-
-            const badge = document.createElement('span');
-            const k = ev.kind;
-            if (k === 'strike') {
-                if (ev.strikes === 3) {
-                    badge.className = 'px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-400 border border-rose-500/40 text-[10px] font-mono font-bold';
-                    badge.textContent = 'STRIKEOUT (K)';
-                } else {
-                    badge.className = 'px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-400 border border-rose-500/30 text-[10px] font-mono font-bold';
-                    badge.textContent = 'STRIKE';
-                }
-            } else if (k === 'ball') {
-                if (ev.balls === 4) {
-                    badge.className = 'px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[10px] font-mono font-bold';
-                    badge.textContent = 'WALK (BB)';
-                } else {
-                    badge.className = 'px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-[10px] font-mono font-bold';
-                    badge.textContent = 'BALL';
-                }
-            } else if (k === 'foul') {
-                badge.className = 'px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[10px] font-mono font-bold';
-                badge.textContent = 'FOUL';
-            } else if (k === 'hbp') {
-                badge.className = 'px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 text-[10px] font-mono font-bold';
-                badge.textContent = 'HIT BY PITCH';
-            } else if (k === 'in_play') {
-                badge.className = 'px-2 py-0.5 rounded-full bg-pitchcyan/20 text-pitchcyan border border-pitchcyan/30 text-[10px] font-mono font-bold';
-                badge.textContent = 'IN PLAY';
-            } else if (k === 'single') {
-                badge.className = 'px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-mono font-bold';
-                badge.textContent = 'SINGLE (1B)';
-            } else if (k === 'double') {
-                badge.className = 'px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-mono font-bold';
-                badge.textContent = 'DOUBLE (2B)';
-            } else if (k === 'triple') {
-                badge.className = 'px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-mono font-bold';
-                badge.textContent = 'TRIPLE (3B)';
-            } else if (k === 'home_run') {
-                badge.className = 'px-2 py-0.5 rounded-full bg-purple-500/30 text-purple-300 border border-purple-500/50 text-[10px] font-mono font-black animate-pulse';
-                badge.textContent = 'HOME RUN (HR)';
-            } else if (k === 'out') {
-                badge.className = 'px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[10px] font-mono font-bold';
-                badge.textContent = 'OUT';
-            } else if (k === 'error') {
-                badge.className = 'px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[10px] font-mono font-bold';
-                badge.textContent = 'ERROR (E)';
-            } else if (k === 'sac_fly') {
-                badge.className = 'px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 text-[10px] font-mono font-bold';
-                badge.textContent = 'SAC FLY';
-            } else if (k === 'double_play') {
-                badge.className = 'px-2 py-0.5 rounded-full bg-rose-500/30 text-rose-300 border border-rose-500/50 text-[10px] font-mono font-black';
-                badge.textContent = 'DOUBLE PLAY';
-            } else {
-                badge.className = 'px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 text-[10px] font-mono';
-                badge.textContent = k.toUpperCase();
-            }
-            headerRow.appendChild(badge);
-            card.appendChild(headerRow);
-
-            const narrativeRow = document.createElement('div');
-            narrativeRow.className = 'text-xs text-slate-200 flex items-center justify-between';
-
-            const descSpan = document.createElement('span');
-            const veloText = ev.mph !== undefined && ev.mph !== null ? ` [${ev.mph} mph]` : '';
-            let narrative = `${pName} to ${bName}: ${k.replace('_', ' ').toUpperCase()}${veloText}`;
-            if (k === 'strike') {
-                narrative = `${pName} delivers strike to ${bName}${veloText}`;
-            } else if (k === 'ball') {
-                narrative = `${pName} misses outside to ${bName}${veloText}`;
-            } else if (k === 'foul') {
-                narrative = `${bName} fouls it off into the stands${veloText}`;
-            } else if (k === 'in_play') {
-                narrative = `${bName} puts ball in play against ${pName}${veloText}`;
-            } else if (k === 'single') {
-                narrative = `${bName} lines a single into shallow field`;
-            } else if (k === 'double') {
-                narrative = `${bName} drills an extra-base double into the gap`;
-            } else if (k === 'triple') {
-                narrative = `${bName} races to 3rd for a standup triple!`;
-            } else if (k === 'home_run') {
-                narrative = `DEEP FLY TO THE STANDS! ${bName} clears the fence for a HOME RUN!`;
-            } else if (k === 'out') {
-                narrative = `${bName} grounds/flies out to retire the play`;
-            } else if (k === 'double_play') {
-                narrative = `Twin killing! Defense turns a 2-out double play`;
-            } else if (k === 'error') {
-                narrative = `Fielding miscue allows ${bName} to reach safely on error`;
-            } else if (k === 'sac_fly') {
-                narrative = `Sacrifice fly scores runner from 3rd base`;
-            }
-            descSpan.textContent = narrative;
-            narrativeRow.appendChild(descSpan);
-            card.appendChild(narrativeRow);
-
-            scoreBallByBallFeed.appendChild(card);
-        });
+        scoreBallByBallFeed.replaceChildren(...log.slice().reverse().map(ev => {
+            const row = el('div', 'play', '');
+            const kind = el('span', '', scoreKind(ev));
+            if (ev.kind === 'strike' || ev.kind === 'ball') kind.dataset.call = ev.kind;
+            row.append(el('span', 'num', `${ev.top ? '▲' : '▼'}${ev.inning}`), kind, el('span', 'num', ev.kind in { ball: 1, strike: 1, foul: 1 } ? `${ev.balls}-${ev.strikes}` : ''));
+            const who = ev.pitcher && ev.batter ? `${ev.pitcher} to ${ev.batter}` : ev.batter || ev.pitcher;
+            const more = [who, ev.mph != null && `${ev.mph} mph`].filter(Boolean).join(', ');
+            if (more) row.append(el('small', '', more));
+            return row;
+        }));
     }
 
-    if (pitcherNameInput) {
-        pitcherNameInput.addEventListener('input', () => {
-            if (scoreCurrentState) scoreRenderBallByBall(scoreCurrentState);
-        });
+    [pitcherNameInput, batterNameInput].forEach(input => input.addEventListener('input', () => {
+        if (scoreCurrentState) scoreComputePlayerStats(scoreCurrentState);
+    }));
+
+    // Every pitch is saved with who threw it and who was batting; the next batter starts with an empty name
+    async function scorePitch(body) {
+        const names = { pitcher: pitcherNameInput.value.trim(), batter: batterNameInput.value.trim() };
+        scoreAfterPlay(await scoreCall(`/api/games/${scoreCurrentGameId}/pitch`, { ...body, ...names }));
     }
-    if (batterNameInput) {
-        batterNameInput.addEventListener('input', () => {
-            if (scoreCurrentState) scoreRenderBallByBall(scoreCurrentState);
-        });
+
+    function scoreAfterPlay(state) {
+        const last = state.log[state.log.length - 1];
+        if (!last || ['Ball', 'Strike', 'Foul', 'In play', 'Correction'].includes(scoreKind(last))) return;
+        if (scorePlayers[last.top]) scorePlayers[last.top][1] = '';
+        if (state.top === last.top) batterNameInput.value = '';
+        scoreComputePlayerStats(state);
     }
 
     // Phase C: Offer pitch result in #scoreConfirm
@@ -2121,22 +1709,22 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Rule 5: If the game is over or awaiting_play, show the bar disabled with the reason
         if (scoreCurrentState.over) {
-            if (scoreConfirmText) scoreConfirmText.textContent = "Game Over: Pitch not added";
+            if (scoreConfirmText) scoreConfirmText.textContent = "The game is over, so this pitch was not added";
             confirmButtons.forEach(btn => { if (btn) btn.disabled = true; });
             if (scoreConfirm) scoreConfirm.classList.remove('hidden');
             return;
         }
 
         if (scoreCurrentState.awaiting_play) {
-            if (scoreConfirmText) scoreConfirmText.textContent = "Resolve ball in play before next pitch";
+            if (scoreConfirmText) scoreConfirmText.textContent = "Say what happened to the ball in play first, in the scorebook";
             confirmButtons.forEach(btn => { if (btn) btn.disabled = true; });
             if (scoreConfirm) scoreConfirm.classList.remove('hidden');
             return;
         }
 
         confirmButtons.forEach(btn => { if (btn) btn.disabled = false; });
-        const mphStr = mph !== null ? `, ${mph.toFixed(1)} mph` : '';
-        if (scoreConfirmText) scoreConfirmText.textContent = `Pitch: ${data.call}${mphStr}`;
+        const mphStr = mph !== null ? ` at ${mph.toFixed(1)} mph` : '';
+        if (scoreConfirmText) scoreConfirmText.textContent = `Tracked: ${data.call.toLowerCase()}${mphStr}`;
         if (scoreConfirm) scoreConfirm.classList.remove('hidden');
     }
     window.scoreOfferConfirm = scoreOfferConfirm;
@@ -2158,6 +1746,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (scoreNewBtn) {
         scoreNewBtn.addEventListener('click', () => {
+            if (!scoreCurrentState?.over && !confirm('Start a new game? The current game is not finished, and this page will no longer show it.')) return;
+            Object.keys(scorePlayers).forEach(k => delete scorePlayers[k]);
+            scorePlayersTop = null;
+            pitcherNameInput.value = batterNameInput.value = '';
             scoreSetStoredId(null);
             scoreCurrentGameId = null;
             scoreLastAddedVideoId = null;
@@ -2176,9 +1768,10 @@ document.addEventListener('DOMContentLoaded', () => {
         if (pending.mph !== null) payload.mph = pending.mph;
         scorePendingPitch = null;  // a double click must not add it twice
         try {
-            await scoreCall(`/api/games/${scoreCurrentGameId}/pitch`, payload);
+            await scorePitch(payload);
             scoreLastAddedVideoId = pending.video_id;
             if (scoreConfirm) scoreConfirm.classList.add('hidden');
+            if (kind === 'in_play') switchView('scorebook');  // that is where its outcome is chosen
         } catch (e) {
             scorePendingPitch = pending;
         }
@@ -2203,7 +1796,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!scoreCurrentGameId) return;
             const kind = btn.getAttribute('data-pitch');
             try {
-                await scoreCall(`/api/games/${scoreCurrentGameId}/pitch`, { kind, source: 'manual' });
+                await scorePitch({ kind, source: 'manual' });
             } catch (e) {}
         });
     });
@@ -2213,7 +1806,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!scoreCurrentGameId) return;
             const outcome = btn.getAttribute('data-play');
             try {
-                await scoreCall(`/api/games/${scoreCurrentGameId}/play`, { outcome });
+                scoreAfterPlay(await scoreCall(`/api/games/${scoreCurrentGameId}/play`, { outcome }));
             } catch (e) {}
         });
     });
@@ -2229,15 +1822,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     scoreBaseButtons.forEach((btn) => {
         btn.addEventListener('click', () => {
-            const nowActive = btn.dataset.active !== 'true';
-            btn.dataset.active = nowActive ? 'true' : 'false';
-            if (nowActive) {
-                btn.classList.add('bg-pitchcyan', 'text-black', 'border-pitchcyan');
-                btn.classList.remove('bg-slate-800', 'text-slate-300', 'border-white/10');
-            } else {
-                btn.classList.remove('bg-pitchcyan', 'text-black', 'border-pitchcyan');
-                btn.classList.add('bg-slate-800', 'text-slate-300', 'border-white/10');
-            }
+            btn.setAttribute('aria-pressed', String(btn.getAttribute('aria-pressed') !== 'true'));
         });
     });
 
@@ -2246,7 +1831,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!scoreCurrentGameId) return;
             const b = [false, false, false];
             scoreBaseButtons.forEach((btn, idx) => {
-                if (btn.dataset.active === 'true' && idx >= 0 && idx < 3) {
+                if (btn.getAttribute('aria-pressed') === 'true' && idx >= 0 && idx < 3) {
                     b[idx] = true;
                 }
             });

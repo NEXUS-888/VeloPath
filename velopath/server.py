@@ -287,6 +287,8 @@ class PitchBody(BaseModel):
     kind: Literal[PITCHES]
     mph: Optional[float] = Field(None, ge=0, le=130)
     source: Optional[Literal["abs", "manual"]] = None  # "abs": the strike-zone call made it; "manual": a person
+    pitcher: Optional[str] = Field(None, max_length=40)
+    batter: Optional[str] = Field(None, max_length=40)
 
 
 class PlayBody(BaseModel):
@@ -350,7 +352,7 @@ def get_game(game_id: str):
 
 @app.post("/api/games/{game_id}/pitch")
 def game_pitch(game_id: str, body: PitchBody):
-    info = {k: v for k, v in (("mph", body.mph), ("source", body.source)) if v is not None}
+    info = {k: v for k, v in body.model_dump(exclude={"kind"}).items() if v not in (None, "")}
     return _game_action(game_id, lambda g: g.pitch(body.kind, info))
 
 
@@ -375,7 +377,7 @@ def export_game_csv(game_id: str):
         game = _load_game(game_id)
         buf = io.StringIO()
         writer = csv.writer(buf)
-        writer.writerow(["inning", "half", "kind", "balls", "strikes", "outs", "away_runs", "home_runs", "mph", "source"])
+        writer.writerow(["inning", "half", "kind", "balls", "strikes", "outs", "away_runs", "home_runs", "mph", "source", "pitcher", "batter"])
         for entry in game.log:
             half = "top" if entry.get("top") else "bottom"
             runs = entry.get("runs") or [0, 0]
@@ -390,6 +392,8 @@ def export_game_csv(game_id: str):
                 runs[1] if len(runs) > 1 else 0,
                 entry.get("mph", "") if entry.get("mph") is not None else "",
                 entry.get("source", "") if entry.get("source") is not None else "",
+                entry.get("pitcher", ""),
+                entry.get("batter", ""),
             ])
         return Response(
             content=buf.getvalue(),

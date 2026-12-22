@@ -1,7 +1,6 @@
 # VeloPath AI ⚡⚾
 > **Computer Vision Baseball & Cricket Pitch Trajectory Tracking, Statcast 3D Visuals & Automated Strike Zone System**
 
-[![Tests](https://img.shields.io/badge/tests-15%2F15%20passed-brightgreen.svg)]()
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)]()
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.110%2B-009688.svg)]()
 [![PyTorch](https://img.shields.io/badge/PyTorch-CUDA%20%2F%20CPU-EE4C2C.svg)]()
@@ -13,27 +12,13 @@ VeloPath is an end-to-end computer vision engine and web platform that analyzes 
 
 ## 🌟 Key Features
 
-### ⚡ Statcast 3D Trajectory Streamlines
-- **Laser-Core Emissive Streamlines**: Aerodynamic Statcast 3D laser ribbon with multi-layer bloom, white-hot core, and glowing baseball impact marker.
-- **Cubic Spline Interpolation**: Eliminates video frame jitter and extrapolates physical ball trajectory smoothly across missing or blurred frames.
-- **Selectable Visual Themes**:
-  - **Statcast 3D Cyan** *(MLB Broadcast standard)*
-  - **PitchLab Neon Gold** *(High-contrast dark fields)*
-  - **Electric Violet** *(Cyberpunk glow)*
-  - **Laser Emerald** *(Vibrant green streamline)*
+### Speed, path and break
+- **Ball path**: found with YOLO, followed frame by frame and drawn on the video in cyan, gold, violet or green.
+- **Speed**: at release and at the plate, in mph and km/h, with air drag for the ball in use (baseball, softball, cricket, tennis) and its margin of error. Timing is in whole frames, so film at 60 fps or more; slow-motion clips can be given their real frame rate.
+- **3D measurement**: tap home plate and the pitching rubber once to get speed, spin break and the pitch name from a 3D fit, and the call exactly over the plate. Without the taps, break is a rough on-screen estimate and the pitch is not named.
+- **Distances**: baseball 60.5 ft, cricket 58 ft, Little League 46 ft, softball 43 ft, backyard 35 ft, or your own.
 
-### 🎯 Velocity & Flight Kinematics
-- **Ballistic Speed & Flight Filtering**: Distinguishes high-speed airborne pitches (e.g. 8–15 px/frame) from stationary hands, return throws, and moving uniforms.
-- **Complete Pitch Metrics**:
-  - **Release Velocity**: Measured in both **MPH** and **km/h**.
-  - **Flight Time**: Precise duration from release to plate in **milliseconds (ms)**.
-  - **Pitch Break**: 2D trajectory deviation measuring **Vertical Break (in)** and **Horizontal Break (in)**.
-  - **Pitch Classification**: Automatic pitch tagging (Four-Seam Fastball, Two-Seam / Sinker, Cutter, Slider, Sweeper, Curveball, Changeup, Dropball).
-- **Regulation & Custom Mound Distances**:
-  - MLB Regulation (60.5 ft / 18.44 m)
-  - Little League / Minor (46.0 ft / 14.02 m)
-  - Softball Regulation (43.0 ft / 13.11 m)
-  - Custom Distance Input (ft)
+The 3D measurement has been checked against simulated pitches only, not yet against a radar gun.
 
 ### ⚖️ Automated Ball-Strike (ABS) Umpire & Direct Drag & Drop
 - **Broadcast K-Zone Overlay**: Semi-transparent strike zone box with 1px anti-aliased borders, corner brackets, and 3x3 inner grid.
@@ -51,8 +36,9 @@ VeloPath is an end-to-end computer vision engine and web platform that analyzes 
 
 ### 🚀 Self-Healing Cross-Platform Architecture
 - **Self-Healing Model Manager**: Zero manual setup. The 114 MB YOLO detection model is packaged in the repository (`models/weights_parts/`) and auto-reassembles in 0.3 seconds on first launch.
-- **NVIDIA GPU CUDA Acceleration**: Automatically detects NVIDIA GPUs, configures PyTorch CUDA 12.1, and processes pitches in **under 15 seconds**!
-- **CPU Optimized Corridor Cropping**: Reduces CPU latency by ~60% on machines without discrete GPUs.
+- **NVIDIA GPU**: `gpu.bat` finds the card, installs the PyTorch build that fits it, and checks that it can really compute. If the GPU fails during a clip, the CPU finishes it.
+- **CPU**: works on any computer, only slower. Set `VELOPATH_DEVICE=cpu` to force it. `python check_gpu.py` says what will be used.
+- **GPU on another computer**: see `worker/README.txt`. If it cannot be reached, or has an older version, this computer does the work.
 - **Action-Window Trimming**: Fast video export that clips idle walking and outputs a tight pitch highlight reel.
 
 ---
@@ -82,7 +68,7 @@ VeloPath/
 │       ├── ball_trackingv4.pt.part1
 │       └── ball_trackingv4.pt.part2
 │
-├── tests/                     # Automated Test Suites (15/15 passing)
+├── tests/                     # Automated Test Suites
 │   ├── test_physics.py        # Velocity, break, and flight time verification
 │   ├── test_strike_zone.py    # ABS strike calling & edge buffer tests
 │   └── test_tracker.py        # Spline smoothing & trajectory interpolation
@@ -108,7 +94,7 @@ git clone https://github.com/NEXUS-888/VeloPath.git
 cd VeloPath
 .\run_gpu.bat
 ```
-*The launcher automatically installs PyTorch with CUDA 12.1, reassembles the model weights, and starts the server on `http://localhost:8000`.*
+*The launcher automatically installs PyTorch with CUDA (Python 3.10 to 3.14), reassembles the model weights, and starts the server on `http://localhost:8000`.*
 
 ---
 
@@ -152,26 +138,6 @@ VeloPath comes with a comprehensive test suite verifying kinematics math, strike
 python -m pytest tests/ -v
 ```
 
-```text
-tests/test_physics.py::test_calculate_velocity_mph_regulation PASSED
-tests/test_physics.py::test_calculate_velocity_mph_softball PASSED
-tests/test_physics.py::test_calculate_velocity_kmh PASSED
-tests/test_physics.py::test_calculate_flight_time_ms PASSED
-tests/test_physics.py::test_velocity_zero_frames_raises PASSED
-tests/test_physics.py::test_calculate_pitch_break PASSED
-tests/test_physics.py::test_classify_pitch_type PASSED
-tests/test_strike_zone.py::test_strike_zone_detection_inside PASSED
-tests/test_strike_zone.py::test_strike_zone_detection_outside PASSED
-tests/test_strike_zone.py::test_strike_zone_edge_buffer PASSED
-tests/test_strike_zone.py::test_strike_zone_dynamic_dimensions PASSED
-tests/test_tracker.py::test_interpolate_missing_frames PASSED
-tests/test_tracker.py::test_smooth_trajectory_reduces_jitter PASSED
-tests/test_tracker.py::test_detect_color_motion_ball_synthetic PASSED
-tests/test_tracker.py::test_extrapolate_measured_flight PASSED
-
-============================= 15 passed in 3.4s ==============================
-```
-
 ---
 
 ## 📡 API Endpoints
@@ -179,7 +145,7 @@ tests/test_tracker.py::test_extrapolate_measured_flight PASSED
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
 | `GET` | `/` | Serves the web dashboard application. |
-| `GET` | `/api/health` | Health check endpoint returning server status and port. |
+| `GET` | `/api/health` | Health check endpoint returning server status and compute device. |
 | `GET` | `/api/sample` | Runs Pitch Lab analysis on the built-in demo pitch video. |
 | `POST` | `/api/process` | Uploads and processes a new pitch video (`multipart/form-data`). |
 | `POST` | `/api/rerender` | Re-renders video with updated strike zone position or graphic theme in ~1s. |

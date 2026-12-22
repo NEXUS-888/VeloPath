@@ -239,7 +239,7 @@ def test_export_csv(client, games_dir):
 
     reader = list(csv.reader(io.StringIO(res.text)))
     assert len(reader) == 3
-    assert reader[0] == ["inning", "half", "kind", "balls", "strikes", "outs", "away_runs", "home_runs", "mph", "source"]
+    assert reader[0] == ["inning", "half", "kind", "balls", "strikes", "outs", "away_runs", "home_runs", "mph", "source", "pitcher", "batter"]
 
     assert reader[1][0] == "1"
     assert reader[1][1] == "top"
