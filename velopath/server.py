@@ -5,6 +5,7 @@ from typing import Annotated, List, Literal, Optional
 import os
 import re
 import shutil
+import subprocess
 import threading
 import time
 import uuid
@@ -12,6 +13,7 @@ import glob
 import csv
 import io
 import json
+import cv2
 from fastapi import FastAPI, File, UploadFile, Form, HTTPException, Request, Response, status
 from fastapi.responses import HTMLResponse, JSONResponse, FileResponse, StreamingResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -78,6 +80,26 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 PROGRESS = {}  # job_id -> {"stage", "pct", "started"} while /api/process runs; polled by the UI
 GAMES = {}  # game_id -> Game (memory copy; every change is also written to GAMES_DIR/<id>.json)
 _GAMES_LOCK = threading.Lock()
+_RERENDER_LOCK = threading.Lock()  # re-renders of a clip write the same output file
+
+
+def ensure_seekable(path: str) -> None:
+    """Browser recordings (MediaRecorder WebM) carry no length or index, so OpenCV can't count or seek their
+    frames. Rewrites such a file in place, without re-encoding; leaves every other file untouched."""
+    cap = cv2.VideoCapture(path)
+    broken = cap.isOpened() and cap.get(cv2.CAP_PROP_FRAME_COUNT) <= 0
+    cap.release()
+    if not broken:
+        return
+    import imageio_ffmpeg
+    root, ext = os.path.splitext(path)
+    fixed = f"{root}.fixed{ext}"
+    done = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-i", path, "-c", "copy", fixed],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if done.returncode == 0:
+        os.replace(fixed, path)
+    elif os.path.exists(fixed):
+        os.remove(fixed)
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -130,6 +152,7 @@ def process_sample_pitch():
         output_video_path=out_file,
         distance_ft=60.5,
     )
+    result["video_id"] = "sample"
     result["video_url"] = "/api/video/velopath_sample_result.mp4"
     try:
         with open(meta_file, "w", encoding="utf-8") as f:
@@ -191,7 +214,9 @@ def process_uploaded_video(
     started = time.monotonic()
     file_id = str(uuid.uuid4())[:8]
     raw_filename = file.filename or "pitch.mp4"
-    ext = os.path.splitext(raw_filename)[1].lower() or ".mp4"
+    ext = os.path.splitext(raw_filename)[1].lower()
+    if not re.fullmatch(r"\.[a-z0-9]{1,5}", ext):
+        ext = ".mp4"
     saved_input = os.path.join(UPLOADS_DIR, f"input_{file_id}{ext}")
     output_filename = f"velopath_{file_id}.mp4"
     saved_output = os.path.join(OUTPUTS_DIR, output_filename)
@@ -211,6 +236,7 @@ def process_uploaded_video(
         PROGRESS[job_id] = {"stage": "Queued", "pct": 0.0, "started": started}
         progress = lambda stage, pct: PROGRESS[job_id].update(stage=stage, pct=pct)  # noqa: E731
     try:
+        ensure_seekable(saved_input)
         result = process_pitch_video(
             input_video_path=saved_input,
             output_video_path=saved_output,
@@ -385,24 +411,25 @@ def rerender_existing_pitch(payload: RerenderPayload):
     saved_output = os.path.join(OUTPUTS_DIR, output_filename)
 
     try:
-        result = rerender_pitch(
-            input_video_path=input_video,
-            output_video_path=saved_output,
-            trajectory=payload.trajectory,
-            distance_ft=payload.distance_ft,
-            custom_strike_zone=payload.custom_strike_zone,
-            graphic_style=payload.graphic_style,
-            pitch_number=payload.pitch_number,
-            ball_type=payload.ball_type,
-            perspective=payload.perspective,
-            trim_to_pitch=payload.trim_to_pitch,
-            hud_style=payload.hud_style,
-            mode=payload.mode,
-            show_strike_zone=payload.show_strike_zone,
-            plate_corners=payload.plate_corners,
-            batter_height_in=payload.batter_height_in,
-            rubber_corners=payload.rubber_corners,
-        )
+        with _RERENDER_LOCK:
+            result = rerender_pitch(
+                input_video_path=input_video,
+                output_video_path=saved_output,
+                trajectory=payload.trajectory,
+                distance_ft=payload.distance_ft,
+                custom_strike_zone=payload.custom_strike_zone,
+                graphic_style=payload.graphic_style,
+                pitch_number=payload.pitch_number,
+                ball_type=payload.ball_type,
+                perspective=payload.perspective,
+                trim_to_pitch=payload.trim_to_pitch,
+                hud_style=payload.hud_style,
+                mode=payload.mode,
+                show_strike_zone=payload.show_strike_zone,
+                plate_corners=payload.plate_corners,
+                batter_height_in=payload.batter_height_in,
+                rubber_corners=payload.rubber_corners,
+            )
         result["video_id"] = payload.video_id
         result["video_url"] = f"/api/video/{output_filename}"
         return JSONResponse(result)

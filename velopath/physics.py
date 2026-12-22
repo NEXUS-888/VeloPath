@@ -54,6 +54,10 @@ def calculate_advanced_velocity(
         # Cricket: bowling crease to popping crease is 58.0 ft
         nominal_flight_dist = 58.0
         sport = "cricket"
+    elif 50.0 <= distance_ft < 56.0:
+        # Intermediate / Pony mounds (50 and 54 ft): ~5 ft release extension
+        nominal_flight_dist = distance_ft - 5.0
+        sport = "youth_baseball"
     elif 44.0 <= distance_ft < 50.0:
         # Little League / Youth Baseball (46.0 ft rubber to plate)
         nominal_flight_dist = 42.0

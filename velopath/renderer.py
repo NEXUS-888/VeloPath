@@ -41,10 +41,8 @@ GRAPHIC_THEMES = {
 
 
 def output_size(in_w: int, in_h: int, max_dimension: Optional[int]) -> Tuple[int, int]:
-    """Rendered frame size: source size, or scaled so the long side is max_dimension (even, for H.264)."""
-    if not max_dimension or max(in_w, in_h) <= max_dimension:
-        return in_w, in_h
-    scale = max_dimension / float(max(in_w, in_h))
+    """Rendered frame size: source size, or scaled so the long side is max_dimension. Always even: H.264 rejects odd sizes."""
+    scale = min(1.0, max_dimension / float(max(in_w, in_h))) if max_dimension else 1.0
     out_w, out_h = int(round(in_w * scale)), int(round(in_h * scale))
     return out_w - out_w % 2, out_h - out_h % 2
 
@@ -213,15 +211,19 @@ class PitchRenderer:
             return frame
 
         if call_result:
-            theme_color = (0, 230, 118) if call_result.is_strike else (60, 60, 255)
+            theme_color = (118, 230, 0) if call_result.is_strike else (60, 60, 255)
         else:
             theme_color = (255, 220, 0)
 
+        # the part of the zone that is on the frame (a zone may hang over the edge)
+        vx1, vy1 = max(0, x1), max(0, y1)
+        vx2, vy2 = min(frame.shape[1], x2), min(frame.shape[0], y2)
+        if vx1 >= vx2 or vy1 >= vy2:
+            return frame
+
         # 1. Soft Translucent Fill (8% opacity so players behind are crystal clear)
-        sub = frame[y1:y2, x1:x2]
-        rect_overlay = sub.copy()
-        cv2.rectangle(rect_overlay, (0, 0), (w, h), theme_color, -1)
-        frame[y1:y2, x1:x2] = cv2.addWeighted(rect_overlay, 0.08, sub, 0.92, 0)
+        sub = frame[vy1:vy2, vx1:vx2]
+        frame[vy1:vy2, vx1:vx2] = cv2.addWeighted(np.full_like(sub, theme_color), 0.08, sub, 0.92, 0)
 
         # 2. Sleek 1px Anti-Aliased Outer Border
         cv2.rectangle(frame, (x1, y1), (x2, y2), theme_color, 1, lineType=cv2.LINE_AA)
@@ -243,14 +245,14 @@ class PitchRenderer:
         cv2.line(frame, (x2, y2), (x2, y2 - corner_len), theme_color, bw, lineType=cv2.LINE_AA)
 
         # 4. Subtle 3x3 Inner Grid
-        grid_sub = frame[y1:y2, x1:x2]
+        grid_sub = frame[vy1:vy2, vx1:vx2]
         grid_overlay = grid_sub.copy()
         for i in [1, 2]:
-            gx = int(i * w / 3)
-            gy = int(i * h / 3)
+            gx = x1 + int(i * w / 3) - vx1
+            gy = y1 + int(i * h / 3) - vy1
             cv2.line(grid_overlay, (gx, 0), (gx, h), (240, 240, 240), 1, lineType=cv2.LINE_AA)
             cv2.line(grid_overlay, (0, gy), (w, gy), (240, 240, 240), 1, lineType=cv2.LINE_AA)
-        frame[y1:y2, x1:x2] = cv2.addWeighted(grid_overlay, 0.35, grid_sub, 0.65, 0)
+        frame[vy1:vy2, vx1:vx2] = cv2.addWeighted(grid_overlay, 0.35, grid_sub, 0.65, 0)
 
         return frame
 
@@ -295,7 +297,7 @@ class PitchRenderer:
             # Title & Badge
             cv2.putText(frame, f"Pitch #{pitch_number}", (card_x1 + 14, card_y1 + 26), font, 0.65, (255, 255, 255), 2, cv2.LINE_AA)
             badge_text = call_result.call if call_result else pitch_tag
-            badge_color = (0, 230, 118) if (call_result and call_result.is_strike) else ((60, 60, 255) if call_result else (0, 190, 255))
+            badge_color = (118, 230, 0) if (call_result and call_result.is_strike) else ((60, 60, 255) if call_result else (0, 190, 255))
             badge_size = cv2.getTextSize(badge_text, font, 0.5, 2)[0]
             bx2 = card_x2 - 12
             bx1 = bx2 - badge_size[0] - 12
@@ -343,7 +345,7 @@ class PitchRenderer:
         cv2.putText(frame, pitch_title, (card_x1 + 12, card_y1 + int(28 * scale)), font, 0.6 * scale, (255, 255, 255), 2, cv2.LINE_AA)
 
         badge_text = call_result.call if call_result else pitch_tag
-        badge_color = (0, 230, 118) if (call_result and call_result.is_strike) else ((60, 60, 255) if call_result else (0, 190, 255))
+        badge_color = (118, 230, 0) if (call_result and call_result.is_strike) else ((60, 60, 255) if call_result else (0, 190, 255))
 
         badge_size = cv2.getTextSize(badge_text, font, 0.5 * scale, 2)[0]
         bx2 = card_x2 - 12
@@ -409,9 +411,11 @@ class PitchRenderer:
             call_w += 16
 
         pad_x = 14
+        if text_w + call_w + pad_x * 2 > w - 20:  # narrow portrait clip: the call is in the web UI anyway
+            call_text, call_w = "", 0
         badge_w = text_w + call_w + (pad_x * 2)
         badge_h = 32
-        x1 = w - badge_w - 20
+        x1 = max(0, w - badge_w - 20)
         y1 = 20
         x2 = x1 + badge_w
         y2 = y1 + badge_h
@@ -429,7 +433,7 @@ class PitchRenderer:
         # Call tag
         if call_text:
             is_strike = call_result.is_strike if call_result else False
-            c_color = (0, 230, 118) if is_strike else (60, 60, 255)
+            c_color = (118, 230, 0) if is_strike else (60, 60, 255)
             cx1 = x2 - call_w - 6
             cx2 = x2 - 8
             cy1 = y1 + 5
@@ -547,7 +551,7 @@ class PitchRenderer:
             if not ret:
                 break
 
-            if scale != 1.0:
+            if (out_w, out_h) != (in_w, in_h):
                 frame = cv2.resize(frame, (out_w, out_h), interpolation=cv2.INTER_LINEAR)
 
             # 1. Strike Zone overlay
@@ -580,7 +584,10 @@ class PitchRenderer:
                     )
 
             if ffmpeg_proc and ffmpeg_proc.stdin:
-                ffmpeg_proc.stdin.write(frame.tobytes())
+                try:
+                    ffmpeg_proc.stdin.write(frame.tobytes())
+                except OSError:  # ffmpeg quit early; its exit code is checked below
+                    break
             elif out:
                 out.write(frame)
 
@@ -588,8 +595,12 @@ class PitchRenderer:
 
         cap.release()
         if ffmpeg_proc and ffmpeg_proc.stdin:
-            ffmpeg_proc.stdin.close()
-            ffmpeg_proc.wait()
+            try:
+                ffmpeg_proc.stdin.close()
+            except OSError:
+                pass
+            if ffmpeg_proc.wait() != 0:
+                raise RuntimeError("Video encoding failed (ffmpeg could not write the result).")
         elif out:
             out.release()
             self._convert_to_web_h264(output_video_path)

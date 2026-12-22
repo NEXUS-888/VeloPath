@@ -123,7 +123,8 @@ class Game:
         (self.inning, self.top, self.outs, self.balls, self.strikes, self.bases, self.line,
          self.awaiting_play, self.over, self.winner, self.log) = (
             s["inning"], s["top"], s["outs"], s["balls"], s["strikes"], s["bases"], s["line"],
-            s["awaiting_play"], s["over"], s["winner"], s["log"])
+            s["awaiting_play"], s["over"], s["winner"],
+            s["log"] if "log" in s else self.log[:s["log_len"]])  # "log": games saved by earlier versions
         return True
 
     # ---- rules ----
@@ -140,11 +141,21 @@ class Game:
                 "log": copy.deepcopy(self.log)}
 
     def _push(self) -> None:
-        self.history.append(self._state())
+        """Undo point. The log only ever grows, so its length is enough; copying it made saves grow quadratically."""
+        state = self._state()
+        state["log_len"] = len(state.pop("log"))
+        self.history.append(state)
 
     def _record(self, kind: str, info: Optional[dict] = None) -> None:
-        self.log.append({"inning": self.inning, "top": self.top, "kind": kind, "balls": self.balls,
-                         "strikes": self.strikes, "outs": self.outs, "runs": list(self.runs()), **(info or {})})
+        """Logged against the half inning it happened in, with the count it produced: strikeout = 3 strikes, walk = 4 balls."""
+        before = self.history[-1]
+        flipped = (self.inning, self.top) != (before["inning"], before["top"])
+        balls, strikes = self.count
+        if kind in PITCHES:
+            balls = before["balls"] + (kind == "ball")
+            strikes = min(2, before["strikes"] + 1) if kind == "foul" else before["strikes"] + (kind == "strike")
+        self.log.append({"inning": before["inning"], "top": before["top"], "kind": kind, "balls": balls,
+                         "strikes": strikes, "outs": 3 if flipped else self.outs, "runs": list(self.runs()), **(info or {})})
 
     def _reset_count(self) -> None:
         self.balls = self.strikes = 0

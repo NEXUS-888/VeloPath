@@ -386,7 +386,7 @@ def rerender_pitch(
         (ax, ay), (bx, by) = plate_corners
         strike_zone = StrikeZone.from_plate_corners((ax / sx, ay / sy), (bx / sx, by / sy), batter_height_in)
     else:
-        strike_zone = StrikeZone.get_preset_zone(width, height, view_type="behind_catcher")
+        strike_zone = StrikeZone.get_preset_zone(width, height, view_type=perspective)  # same guess as process_pitch_video
 
     # plate + rubber taps -> camera geometry for the 3D fit (None if the view can't resolve depth)
     cam = None

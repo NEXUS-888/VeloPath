@@ -121,7 +121,8 @@ def check_requirements():
 def check_and_free_port(port: int) -> int:
     """
     Checks if target port is occupied.
-    If occupied by an existing process, attempts to release it or selects the next free port.
+    A previous VeloPath instance is stopped and its port reused; any other program is left alone
+    and the next free port is used.
     """
     import socket
     def in_use(p):
@@ -134,22 +135,21 @@ def check_and_free_port(port: int) -> int:
     print(f"\n[VeloPath AI] Port {port} is already in use by another process.")
 
     # Check if existing process is already VeloPath
+    is_velopath = False
     try:
         import urllib.request, json
         req = urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=1)
         data = json.loads(req.read().decode())
-        if data.get("app") == "VeloPath AI":
-            print(f"[*] An existing VeloPath server is ALREADY active on http://localhost:{port}!")
+        is_velopath = data.get("app") == "VeloPath AI"
     except Exception:
         pass
 
-    # Try to terminate previous instance holding port on Windows
+    # Terminate the previous VeloPath instance holding the port on Windows
     try:
-        cmd = f"netstat -ano | findstr LISTENING | findstr :{port}"
-        lines = subprocess.check_output(cmd, shell=True, text=True).strip().splitlines()
+        lines = subprocess.check_output("netstat -ano | findstr LISTENING", shell=True, text=True).splitlines() if is_velopath else []
         for line in lines:
             parts = line.split()
-            if len(parts) >= 5:
+            if len(parts) >= 5 and parts[1].endswith(f":{port}"):
                 pid = int(parts[-1])
                 if pid != os.getpid():
                     print(f"[*] Releasing port {port} (stopping previous instance PID {pid})...")
