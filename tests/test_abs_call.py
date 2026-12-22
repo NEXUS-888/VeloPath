@@ -108,7 +108,7 @@ class _FakeModel:
 
 def test_tracker_reports_home_plate_from_its_scan(blank_video):
     tracker = PitchTracker.__new__(PitchTracker)
-    tracker.model, tracker.device, tracker._normal_model = _FakeModel(), "cpu", None
+    tracker.model, tracker.device = _FakeModel(), "cpu"
     tracker.track_video(blank_video)
     assert tracker.last_plate == pytest.approx(PLATE, abs=0.5)
 

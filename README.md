@@ -13,7 +13,7 @@ VeloPath is an end-to-end computer vision engine and web platform that analyzes 
 ## 🌟 Key Features
 
 ### Speed, path and break
-- **Ball path**: found with YOLO, followed frame by frame and drawn on the video in cyan, gold, violet or green.
+- **Ball path**: found with YOLO and followed from release to catch, then drawn on the video in cyan, gold, violet or green. Works from any side, with a handheld phone, in slow motion and in 4K. If no path looks like a pitch it says so instead of guessing. Hardest cases: a very small ball, a brown ball, or a white ball against a white wall. If the drawn path misses the first part of the flight, the speed reads too high. If the clip has several pitches, mark one with Set start / Set end.
 - **Speed**: at release and at the plate, in mph and km/h, with air drag for the ball in use (baseball, softball, cricket, tennis) and its margin of error. Timing is in whole frames, so film at 60 fps or more; slow-motion clips can be given their real frame rate.
 - **3D measurement**: tap home plate and the pitching rubber once to get speed, spin break and the pitch name from a 3D fit, and the call exactly over the plate. Without the taps, break is a rough on-screen estimate and the pitch is not named.
 - **Distances**: baseball 60.5 ft, cricket 58 ft, Little League 46 ft, softball 43 ft, backyard 35 ft, or your own.
@@ -52,7 +52,7 @@ VeloPath/
 │   ├── model_manager.py       # Self-healing weights manager & hardware selector
 │   ├── physics.py             # Velocity (MPH/km/h), flight time & pitch break
 │   ├── strike_zone.py         # Automated Ball-Strike (ABS) strike zone engine
-│   ├── tracker.py             # YOLO ball tracking, ROI cropping & spline smoothing
+│   ├── tracker.py             # Finds the ball: detection, camera motion, path selection, refinement
 │   ├── renderer.py            # Statcast 3D streamline, HUD card & video encoder
 │   ├── pipeline.py            # End-to-end video processing & instant re-renderer
 │   └── server.py              # FastAPI server & streaming video backend
@@ -71,7 +71,7 @@ VeloPath/
 ├── tests/                     # Automated Test Suites
 │   ├── test_physics.py        # Velocity, break, and flight time verification
 │   ├── test_strike_zone.py    # ABS strike calling & edge buffer tests
-│   └── test_tracker.py        # Spline smoothing & trajectory interpolation
+│   └── test_tracker.py        # Path selection, refinement, interpolation
 │
 ├── gpu.bat                    # One-click Windows NVIDIA GPU Launcher
 ├── run_gpu.bat                # Windows NVIDIA GPU Launcher

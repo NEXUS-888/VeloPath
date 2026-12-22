@@ -194,7 +194,7 @@ def test_motion_scan_runs_only_when_the_model_finds_no_flight(tmp_path, monkeypa
 
     monkeypatch.setattr(PitchTracker, "detect_color_motion_ball", spy)
     t = PitchTracker.__new__(PitchTracker)
-    t.model, t.device, t._normal_model = _FakeModel(), "cpu", None
+    t.model, t.device = _FakeModel(), "cpu"
     assert t.track_video(path)[0] and full_frame == []
     t.model = None
     t.track_video(path)

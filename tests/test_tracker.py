@@ -245,7 +245,7 @@ def _write_clip(path, w, h, positions, n_frames, color=(255, 255, 255), r=5):
 def _bare_tracker(model):
     from velopath.tracker import PitchTracker
     t = PitchTracker.__new__(PitchTracker)
-    t.model, t.device, t._normal_model = model, "cpu", None
+    t.model, t.device = model, "cpu"
     return t
 
 
@@ -342,9 +342,9 @@ def test_time_window_limits_tracking_to_the_marked_pitch(tmp_path):
     assert (pts[0].frame_idx, pts[-1].frame_idx) == (15, 36)
 
 
-def test_small_scan_model_scans_full_frames_and_big_model_refines(tmp_path):
-    """Hybrid: the small fast model scans whole frames at 1280 (its training size);
-    the big model only re-checks small windows along the path."""
+def test_small_model_scans_and_big_model_only_checks_windows_it_leaves_empty(tmp_path):
+    """Hybrid: the small fast model scans whole frames at 1280 (its training size) and looks again in enlarged
+    windows along the path; the big model only gets the windows where the small one finds no ball."""
     path = {f: (40 + 15 * (f - 10), 60 + 6 * (f - 10)) for f in range(10, 41)}
     clip = str(tmp_path / "h.mp4")
     _write_clip(clip, 640, 360, path, 60)
@@ -362,7 +362,8 @@ def test_small_scan_model_scans_full_frames_and_big_model_refines(tmp_path):
     tracker = _bare_tracker(recorder(_BlobYolo((360, 640)), "big"))
     tracker.scan_model = recorder(_BlobYolo((360, 640)), "small")
     pts, _, _ = tracker.track_video(clip)
-    assert calls["small"] and all(shape == (360, 640) and sz == 1280 for shape, sz in calls["small"])
+    assert calls["small"].count(((360, 640), 1280)) == 60
+    assert {c for c in calls["small"] if c[0] == (360, 640)} == {((360, 640), 1280)}
     assert calls["big"] and all(shape != (360, 640) for shape, _ in calls["big"])  # big model: windows only
     assert (pts[0].frame_idx, pts[-1].frame_idx) == (10, 40)
 

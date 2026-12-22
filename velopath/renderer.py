@@ -7,7 +7,7 @@ import subprocess
 from typing import List, Tuple, Optional
 import cv2
 import numpy as np
-from velopath.tracker import TrajectoryPoint
+from velopath.tracker import TrajectoryPoint, open_at
 from velopath.strike_zone import StrikeZone, PitchCallResult
 
 
@@ -544,7 +544,8 @@ class PitchRenderer:
             fourcc = cv2.VideoWriter_fourcc(*"mp4v")
             out = cv2.VideoWriter(output_video_path, fourcc, fps, (out_w, out_h))
 
-        cap.set(cv2.CAP_PROP_POS_FRAMES, start_frame_export)
+        cap.release()
+        cap = open_at(input_video_path, start_frame_export)
         frame_idx = start_frame_export
         while frame_idx < end_frame_export:
             ret, frame = cap.read()

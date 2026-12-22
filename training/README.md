@@ -50,12 +50,12 @@ ONNX was not faster than PyTorch on this CPU; stride-2 lost the ball; 640 misses
 ## How the app uses it (hybrid)
 `velopath/model_manager.py:resolve_small_model_path()` returns `models/ball_small_yolo11s.pt` if present;
 `PitchTracker.__init__` loads it as `scan_model`. The small model scans whole frames at 1280 and also finds home plate;
-the big model still refines the ball near each detection at native resolution (`_refine_flight`). Normal (non-baseball) mode
-does not use it. Delete the file to go back to big-model-only. **Hybrid is on; small-only is NOT used** (it trims a frame at the
+along the path it looks again in enlarged native-resolution windows, and the big model gets the windows it leaves empty
+(`_refine_flight`). Normal (non-baseball) mode finds the ball the same way. Delete the file to go back to big-model-only. **Hybrid is on; small-only is NOT used** (it trims a frame at the
 pitch start/end, which would shift speed and break slightly).
 
 ## Limits / not verified
-- Only two held-out clips; the hybrid has not been tried on other cameras or lighting.
+- Weak spots seen on real clips: brown balls, balls under about 10 px, and a white ball in front of a white wall.
 - It matched the big model; it was not shown to be more accurate, and clips the big model fails on were not tested.
 - Pink ball and 4K footage are still unsupported (the 4K pink-ball clip tracked the cap).
 - Best further gain: a 5-10 min tripod session (white ball, 1080p, >=60 fps, plate and rubber visible).

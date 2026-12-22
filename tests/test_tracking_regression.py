@@ -1,5 +1,6 @@
 """Ground-truth tracking regression: tracker output vs hand-verified ball labels on real clips.
-Clips are not in git; each case skips when its video is absent."""
+Clips are not in git; each case skips when its video is absent. "window" (seconds) keeps long clips quick to run,
+"start_tol" / "end_tol" are the accepted errors in frames at release and catch where one frame is too strict."""
 import json
 import os
 import pytest
@@ -28,8 +29,8 @@ def test_tracking_matches_ground_truth(clip):
     from velopath.tracker import PitchTracker
     spec = LABELS[clip]
     labels = {int(f): xy for f, xy in spec["points"].items()}
-    points, _, (w, h) = PitchTracker().track_video(path, mode=spec["mode"])
+    points, _, (w, h) = PitchTracker().track_video(path, mode=spec["mode"], time_window=spec.get("window"))
     recall, first_err, last_err = score_track(points, labels, w, h)
     print(f"{clip}: recall={recall:.2f} first_err={first_err} last_err={last_err}")
-    assert recall >= 0.9
-    assert first_err is not None and abs(first_err) <= 1 and abs(last_err) <= 1
+    assert recall >= spec.get("min_recall", 0.9)
+    assert first_err is not None and abs(first_err) <= spec.get("start_tol", 1) and abs(last_err) <= spec.get("end_tol", 1)

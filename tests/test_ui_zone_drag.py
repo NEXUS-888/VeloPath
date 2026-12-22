@@ -41,6 +41,7 @@ def studio(page):
     pg, url = page
     pg.goto(url)
     pg.evaluate(SETUP)
+    pg.locator("#interactiveZoneBox").wait_for()  # a busy computer needs longer than a fixed pause
     pg.wait_for_timeout(100)
     x, y, w, h = box(pg)
     drag(pg, x + w, y + h, 44 - w, 54 - h)  # a real strike zone is about this small on screen

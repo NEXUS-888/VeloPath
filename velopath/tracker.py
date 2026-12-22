@@ -1,9 +1,9 @@
 """
-Ball detection, tracking, Kalman filtering, and spline trajectory interpolation.
-Optimized for high-speed video inference with motion-guided candidate search and spline smoothing.
+Finds the ball in a pitch video: YOLO detections, camera motion, path selection and refinement along the path.
 """
 from dataclasses import dataclass
 from typing import Any, List, Optional, Tuple, Callable
+from itertools import chain, islice
 import os
 import cv2
 import numpy as np
@@ -75,77 +75,193 @@ def interpolate_missing_frames(
     return result
 
 
-def select_flight(hits: List[tuple], width: int, height: int, max_gap: int = 4,
-                  iters: int = 600, seed: int = 0) -> Optional[List[tuple]]:
-    """
-    Picks the ball flight among per-frame detection hits (frame, x, y, conf, size).
-    Camera-angle agnostic: a flight is the longest gap-free run of hits lying on one
-    smooth quadratic image path (RANSAC) that actually moves: across the frame, or in depth
-    (ball size changes >= 1.5x, e.g. filmed from behind the pitcher).
-    Returns one hit per frame, sorted by frame, or None.
-    """
-    if len(hits) < 4:
-        return None
-    h = np.asarray([p[:3] for p in hits], dtype=float)
-    size = np.asarray([max(1.0, float(p[4])) if len(p) > 4 else 1.0 for p in hits])
-    t, xy = h[:, 0], h[:, 1:3]
-    tol = max(4.0, 0.006 * max(width, height))
-    min_disp = 0.05 * min(width, height)
-    rng = np.random.default_rng(seed)
+def open_at(video_path: str, frame: int) -> cv2.VideoCapture:
+    """The video, ready to read `frame`. Steps there one by one: jumping (CAP_PROP_POS_FRAMES) lands a few frames
+    off in phone videos with a variable frame rate."""
+    cap = cv2.VideoCapture(video_path)
+    for _ in range(frame):
+        if not cap.grab():
+            break
+    return cap
 
-    def run_around(cx, cy, t_ref):
-        err = np.hypot(np.polyval(cx, t) - xy[:, 0], np.polyval(cy, t) - xy[:, 1])
-        best_per_frame = {}
-        for i in np.flatnonzero(err < tol):
-            if t[i] not in best_per_frame or err[i] < err[best_per_frame[t[i]]]:
-                best_per_frame[t[i]] = i
-        if t_ref not in best_per_frame:
-            return []
-        frames = sorted(best_per_frame)
-        lo = hi = frames.index(t_ref)
-        while lo > 0 and frames[lo] - frames[lo - 1] <= max_gap:
-            lo -= 1
-        while hi < len(frames) - 1 and frames[hi + 1] - frames[hi] <= max_gap:
-            hi += 1
-        return [best_per_frame[f] for f in frames[lo:hi + 1]]
-
-    def refit(run):
-        deg = 3 if len(run) >= 8 else 2  # long flights bend under perspective; cubic tracks that
-        return run_around(np.polyfit(t[run], xy[run, 0], deg), np.polyfit(t[run], xy[run, 1], deg), t[run[len(run) // 2]]) or run
-
-    best: List[int] = []
-    for _ in range(iters):
-        a = rng.integers(len(h))
-        near = np.flatnonzero((t != t[a]) & (np.abs(t - t[a]) <= 3 * max_gap))
-        if near.size < 2:
-            continue
-        s = np.r_[a, rng.choice(near, 2, replace=False)]
-        if np.unique(t[s]).size < 3:
-            continue
-        run = run_around(np.polyfit(t[s], xy[s, 0], 2), np.polyfit(t[s], xy[s, 1], 2), t[s[0]])
-        if len(run) < 3:
-            continue
-        run = refit(refit(run))  # absorb every hit consistent with the run's own fit
-        ends = size[run[:3]].mean(), size[run[-3:]].mean()
-        moved = np.hypot(*(xy[run[-1]] - xy[run[0]])) >= min_disp or max(ends) >= 1.5 * min(ends)
-        if len(run) > len(best) and moved:
-            best = run
-    return [hits[i] for i in best] if len(best) >= 4 else None
 
 def predict_at(hits: List[tuple], f: int, k: int = 6) -> Tuple[float, float]:
     """Ball (x, y) at frame f from a quadratic through the k hits nearest in time. Local, so it follows
     paths that perspective bends, and extrapolates past the ends from the freshest hits."""
     near = sorted(hits, key=lambda h: abs(h[0] - f))[:k]
-    t = [h[0] for h in near]
-    deg = min(2, len(near) - 1)
-    return (float(np.polyval(np.polyfit(t, [h[1] for h in near], deg), f)),
-            float(np.polyval(np.polyfit(t, [h[2] for h in near], deg), f)))
+    t = [h[0] - f for h in near]  # centred on f: the constant term is the answer
+    fit = np.polyfit(t, [h[1:3] for h in near], min(2, len(near) - 1))[-1]
+    return float(fit[0]), float(fit[1])
+
+
+def still_flying(hits: List[tuple], f: int, x: float, y: float, px: float, py: float) -> bool:
+    """False when the ball stayed where it last was although the path (px, py) moves on: it is held or caught.
+    Judged against the ball's own speed, so it holds at any frame rate."""
+    n = min(hits, key=lambda h: abs(h[0] - f))
+    ahead = np.array([px - n[1], py - n[2]])
+    if np.hypot(x - px, y - py) < 0.25 * n[4]:
+        return True  # where it should be (at the top of the arc a ball hardly moves in the picture)
+    return float(ahead @ (x - n[1], y - n[2])) >= 0.3 * float(ahead @ ahead)  # progress along the path, not jitter
+
+
+def same_ball(a: float, b: float) -> bool:
+    """Box widths a and b in nearby frames can belong to one ball."""
+    return 1 / 1.8 < max(1.0, a) / max(1.0, b) < 1.8
+
+
+def pitch_motion(flight: List[tuple], fps: float) -> float:
+    """How far the ball travels in its own widths, plus how much it grows or shrinks (flying along the view).
+    0 when it is too slow for a pitch: 12 widths a second sideways is 2 mph, i.e. a person or a hand."""
+    size = [max(1.0, float(h[4])) if len(h) > 4 else 1.0 for h in flight]
+    travel = np.hypot(flight[-1][1] - flight[0][1], flight[-1][2] - flight[0][2]) / np.median(size)
+    depth = abs(np.log2(np.mean(size[-3:]) / np.mean(size[:3])))
+    # one doubling per second is a far faster ball than one width per second, hence the larger weight for speed
+    return 0.0 if travel + 10.0 * depth < 12.0 * (flight[-1][0] - flight[0][0]) / fps else float(travel + 5.0 * depth)
+
+
+def flight_score(flight: Optional[List[tuple]], fps: float) -> float:
+    """0-20: how much a path looks like a pitch. On real clips correct tracks score 9-20; background, bats
+    and arms stay under 8 once followed to both ends."""
+    if not flight or len(flight) < 4:
+        return 0.0
+    seen = len(flight) / (flight[-1][0] - flight[0][0] + 1)
+    return min(20.0, pitch_motion(flight, fps)) * min(1.0, (len(flight) - 3) / 5.0) * seen  # few or sparse hits prove little
+
+
+def trim_stopped(flight: List[tuple]) -> List[tuple]:
+    """Drops the ends where the ball no longer travels (in the glove, or still in the hand), keeping its first
+    frame there. Hits in a glove jitter by a pixel or two, so each one alone can look like a slow ball."""
+    for _ in range(2):  # the end, then the start
+        end = flight[-1]
+        spot = max(2.0, 0.35 * end[4])
+        k = len(flight)
+        while k > 1 and np.hypot(flight[k - 1][1] - end[1], flight[k - 1][2] - end[2]) <= spot:
+            k -= 1
+        before = flight[max(0, k - 6):k + 1]
+        if k < len(flight) - 1 and len(before) >= 4:
+            speed = np.hypot(before[-1][1] - before[0][1], before[-1][2] - before[0][2]) / abs(before[-1][0] - before[0][0])
+            if speed * abs(end[0] - flight[k][0]) > 2.5 * spot:
+                flight = flight[:k + 1]
+        flight = flight[::-1]
+    return flight
+
+
+def trim_windup(flight: List[tuple], fps: float) -> List[tuple]:
+    """Drops the start while the ball is still swung by the hand: there its path turns several times more sharply
+    than gravity (135 ball widths/s2) can bend it. Only turning counts: flying away from the camera also looks like
+    braking, but in a straight line. Only the first third is searched, as a bounce or the bat turns the ball too."""
+    p = np.array([h[:3] for h in flight], dtype=float)
+    bend = np.zeros(len(p))
+    for i in range(2, len(p) // 3 + 1):
+        a, b, c = p[max(0, i - 4)], p[i], p[min(len(p) - 1, i + 4)]
+        v, w = (b - a)[1:] / (b - a)[0], (c - b)[1:] / (c - b)[0]
+        sideways = abs(v[0] * w[1] - v[1] * w[0]) / max(1e-6, np.hypot(*w))
+        bend[i] = sideways / ((c - a)[0] / 2) * fps ** 2 / (135.0 * max(1.0, flight[i][4]))
+    return flight[int(np.argmax(bend)):] if bend.size and bend.max() > 4.0 else flight
+
+
+def select_flight(hits: List[tuple], width: int, height: int, fps: float = 30.0,
+                  tries: int = 20) -> Optional[List[tuple]]:
+    """
+    Picks the ball flight among per-frame detection hits (frame, x, y, conf, size), whatever the camera angle.
+    Hits that stay at one spot are background. Paths start from three hits in line, grow hit by hit
+    in both directions, and are scored by how much the ball travels (in ball widths) and changes size, not by how
+    long they last: a ball carried in a hand lasts longer than a pitch.
+    Returns one hit per frame, sorted by frame, or None.
+    """
+    if len(hits) < 4:
+        return None
+    hits = sorted(hits)
+    h = np.asarray([p[:3] for p in hits], dtype=float)
+    size = np.asarray([max(1.0, float(p[4])) if len(p) > 4 else 1.0 for p in hits])
+    t, xy = h[:, 0], h[:, 1:3]
+    tol = max(4.0, 0.006 * max(width, height))
+    min_disp = 0.05 * min(width, height)
+    max_gap = max(4, round(fps / 15))
+
+    def background(i):
+        near = slice(*np.searchsorted(t, (t[i] - fps, t[i] + fps + 1)))  # over a long clip every busy spot fills up
+        same = t[near][np.hypot(*(xy[near] - xy[i]).T) < 0.4 * size[i]]
+        return np.ptp(same) > 0.5 * fps and np.unique(same).size >= 5
+    idx = np.array([i for i in range(len(h)) if not background(i)], dtype=int)
+    by_frame: dict = {}
+    for i in idx:
+        by_frame.setdefault(int(t[i]), []).append(i)
+    if len(by_frame) < 4:
+        return None
+
+    def grow(run):
+        for step in (1, -1):
+            last = None
+            while True:
+                end = max(run, key=lambda i: step * t[i])
+                if end != last:
+                    last, f, path = end, int(t[end]), [(t[i], *xy[i], 1.0, size[i]) for i in run]
+                f += step
+                if abs(f - t[end]) > max_gap:
+                    break
+                if f not in by_frame:
+                    continue
+                (px, py), (qx, qy) = predict_at(path, f), predict_at(path, f - step)
+                speed = np.hypot(px - qx, py - qy)
+                near = [(np.hypot(xy[i, 0] - px, xy[i, 1] - py), i) for i in by_frame[f] if same_ball(size[i], size[end])]
+                if near and min(near)[0] < max(tol, 0.5 * speed) and still_flying(path, f, *xy[min(near)[1]], px, py):
+                    run = run + [min(near)[1]]
+        return sorted(run, key=lambda i: t[i])
+
+    def score(run):
+        travel = np.hypot(*(xy[run[-1]] - xy[run[0]]))
+        first, last = size[run[:3]].mean(), size[run[-3:]].mean()
+        still = travel < min_disp and max(first, last) < 1.5 * min(first, last)
+        return 0.0 if still else flight_score([hits[i] for i in run], fps)
+
+    def seeds():
+        """Three hits of steady size, at most max_gap frames apart, that nearly line up at one speed: the `tries`
+        straightest and closest in time from every frame, so a long busy clip is searched as well as a short one."""
+        frames = sorted(by_frame)
+        for n, f in enumerate(frames):
+            found = []
+            for m in range(n + 1, len(frames)):
+                g = frames[m]
+                if g - f > max_gap:
+                    break
+                i, j = (v.ravel() for v in np.meshgrid(by_frame[f], by_frame[g], indexing="ij"))
+                ok = np.abs(np.log(size[i] / size[j])) < np.log(1.8)
+                i, j = i[ok], j[ok]
+                for h_ in frames[m + 1:m + 1 + max_gap]:
+                    if h_ - g > max_gap:
+                        break
+                    k = np.asarray(by_frame[h_])
+                    ahead = xy[j] + (xy[j] - xy[i]) * (h_ - g) / (g - f)
+                    speed = np.hypot(*(xy[j] - xy[i]).T) / (g - f)
+                    miss = np.hypot(*(ahead[:, None] - xy[k][None]).transpose(2, 0, 1))
+                    ok = (miss < np.maximum(2 * tol, 0.5 * speed)[:, None]) & (np.abs(np.log(size[j][:, None] / size[k][None])) < np.log(1.8))
+                    p, q = np.nonzero(ok)
+                    bend = (miss[p, q] + 1.0) / (speed[p] + tol) * (h_ - f)
+                    found += [(bend[n_], i[p[n_]], j[p[n_]], k[q[n_]]) for n_ in np.argsort(bend)[:tries]]
+            yield from (s[1:] for s in sorted(found)[:tries])
+
+    best, best_score, grown = None, 0.0, []
+    for s in map(np.array, seeds()):
+        if any(g.issuperset(s.tolist()) for g in grown):
+            continue
+        local = idx[np.abs(t[idx] - np.median(t[s])) <= 1.5 * max_gap]
+        err = np.hypot(*(np.stack([np.polyval(np.polyfit(t[s], xy[s, k], 2), t[local]) for k in (0, 1)]) - xy[local].T))
+        one_per_frame: dict = {}
+        for i in local[np.argsort(err)][:np.count_nonzero(err < tol)]:
+            one_per_frame.setdefault(int(t[i]), i)
+        if len(one_per_frame) < 4:
+            continue
+        run = grow(list(one_per_frame.values()))
+        grown.append(set(run))
+        if score(run) > best_score:
+            best, best_score = run, score(run)
+    return [hits[i] for i in best] if best else None
 
 
 class PitchTracker:
     """
-    High-speed pitch trajectory tracker combining motion gating,
-    YOLO baseball model weights, and spline smoothing.
+    Tracks one pitch per video from release to catch (or bat); see track_video for the steps.
     """
     def __init__(self, model_path: Optional[str] = None):
         self.model = None
@@ -183,8 +299,7 @@ class PitchTracker:
             except Exception as e:
                 print(f"[PitchTracker] Note: Could not load YOLO: {e}")
 
-        self._normal_model = None
-        # hybrid: if the small fast model is present it scans whole frames; the big model above refines windows
+        # hybrid: if the small fast model is present it scans whole frames; the big model above gets the windows it leaves empty
         self.scan_model = None
         try:
             from velopath.model_manager import resolve_small_model_path
@@ -201,45 +316,10 @@ class PitchTracker:
         except Exception as e:
             print(f"[PitchTracker] Note: small scan model not used: {e}")
 
-    def _get_model(self, is_normal: bool = False):
-        if is_normal:
-            if self._normal_model is None:
-                candidates = ["yolov8n.pt", os.path.join(os.path.dirname(__file__), "..", "yolov8n.pt")]
-                for cand in candidates:
-                    if os.path.exists(cand):
-                        try:
-                            from ultralytics import YOLO
-                            self._normal_model = YOLO(cand)
-                            break
-                        except Exception:
-                            pass
-                if self._normal_model is None:
-                    try:
-                        from ultralytics import YOLO
-                        self._normal_model = YOLO("yolov8n.pt")
-                    except Exception:
-                        self._normal_model = self.model
-            return self._normal_model or self.model
-        return self.model
-
-    def _get_target_classes(self, model, is_normal: bool = False) -> Optional[List[int]]:
-        if model is None or not hasattr(model, "names") or not model.names:
-            return None
-        names = model.names
-        if not is_normal:
-            # In baseball model: class 2 is baseball. Avoid 0 (glove) and 1 (homeplate)
-            for k, v in names.items():
-                if str(v).lower() in ["baseball", "ball"]:
-                    return [int(k)]
-            if 2 in names and "baseball" in str(names[2]).lower():
-                return [2]
-        # In normal/general mode: sports ball (class 32 in COCO) or any ball
-        for k, v in names.items():
-            if str(v).lower() in ["sports ball", "ball", "baseball"]:
-                return [int(k)]
-        if 32 in names:
-            return [32]
-        return None
+    @staticmethod
+    def _class_ids(model, *names) -> Optional[List[int]]:
+        """Class numbers of the given names in a YOLO model, or None when it has none of them."""
+        return [int(k) for k, v in getattr(model, "names", {}).items() if str(v).lower() in names] or None
 
     def detect_color_motion_ball(
         self,
@@ -393,70 +473,180 @@ class PitchTracker:
         return [((b[0] + b[2]) / 2.0 + ox, (b[1] + b[3]) / 2.0 + oy, float(c), float(b[2] - b[0]), int(k))
                 for b, c, k in zip(res.xyxy.tolist(), res.conf.tolist(), res.cls.tolist())]
 
-    def _motion_hits(self, video_path, lo: int, hi: int, stride: int, ball_type: str) -> List[tuple]:
-        """Colour/motion candidates over the whole frame: the last resort when the model finds no flight."""
-        cap = cv2.VideoCapture(video_path)
-        cap.set(cv2.CAP_PROP_POS_FRAMES, lo)
-        hits, prev, prev2 = [], None, None
+    @staticmethod
+    def _camera_step(before, frame):
+        """(small grey picture, (dx, dy), change): how far the background moved since the picture `before`, and the
+        largest brightness change. The shift is the median of nine tiles, so a pitcher walking past the lens
+        (or the ball itself) is not taken for camera motion."""
+        s = 320.0 / max(frame.shape[:2])
+        now = cv2.resize(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), None, fx=s, fy=s, interpolation=cv2.INTER_AREA).astype(np.float32)
+        if before is None:
+            return now, (0.0, 0.0), 255.0
+        th, tw = now.shape[0] // 3, now.shape[1] // 3
+        window = cv2.createHanningWindow((tw, th), cv2.CV_32F)
+        shifts = []
+        for y in range(0, 3 * th, th):
+            for x in range(0, 3 * tw, tw):
+                a, b = before[y:y + th, x:x + tw], now[y:y + th, x:x + tw]
+                shifts.append(cv2.phaseCorrelate(a, b, window)[0] if min(a.std(), b.std()) > 4 else None)
+        shifts = [v for v in shifts if v]  # plain sky or grass tells nothing
+        dx, dy = np.median(shifts, axis=0) if len(shifts) >= 3 else (0.0, 0.0)
+        return now, (dx / s, dy / s), float(np.abs(now - before).max())
+
+    def _motion_hits(self, video_path, lo: int, hi: int, stride: int, ball_type: str, cam) -> List[tuple]:
+        """Colour/motion candidates over the whole frame, for balls the model does not know. The earlier frames are
+        shifted by the camera motion `cam` first, or every edge in a handheld video counts as moving."""
+        cap = open_at(video_path, lo)
+        hits, earlier = [], []  # earlier: the last two (frame number, frame), newest first
         for f in range(lo, hi):
             ret, frame = cap.read()
             if not ret or frame is None:
                 break
             if f % stride == 0:
                 h, w = frame.shape[:2]
+                prev, prev2 = ([cv2.warpAffine(im, np.float32([[1, 0, cam[f, 0] - cam[g, 0]], [0, 1, cam[f, 1] - cam[g, 1]]]), (w, h),
+                                               borderMode=cv2.BORDER_REPLICATE) for g, im in earlier] + [None, None])[:2]
                 hits += [(f, x, y, c, 2.0 * r) for x, y, r, c in self.detect_color_motion_ball(
-                    frame, prev, (0, w, 0, h), ball_type, prev2, return_all=True)]
-                prev2, prev = prev, frame
+                    frame, prev, (0, w, 0, h), ball_type, prev2, return_all=True, max_candidates=20)]
+                earlier = [(f, frame)] + earlier[:1]
         cap.release()
         return hits
 
-    def _refine_flight(self, video_path, model, classes, flight, width, height, total_frames, pad=6, win=320, lo=0):
-        """Re-detects the ball at native resolution in a small window around the predicted path,
-        `pad` frames before the start and walking forward until the ball is lost for `pad` frames
-        or stops (caught), so small/far balls are not lost to downscaling.
-        Colour/motion only fills frames YOLO misses between YOLO-confirmed hits: it never steers the
-        prediction or extends the flight (after bat contact the window is full of moving blobs)."""
-        first, last = int(flight[0][0]), int(flight[-1][0])
-        f0 = max(lo, first - pad)
-        gate = 2.0 * max(4.0, 0.006 * max(width, height))
-        min_step = gate / 4.0  # px/frame; a held or caught ball moves less than this
-        cap = cv2.VideoCapture(video_path)
-        f = max(0, f0 - 2) - 1  # two frames early: the motion fallback differences against them
-        cap.set(cv2.CAP_PROP_POS_FRAMES, f + 1)
-        hits, filled = list(flight), []
-        have = {h[0] for h in flight}
-        cur = prev = None
-        while f < min(total_frames - 1, last + pad):
-            f += 1
-            ret, frame = cap.read()
-            if not ret or frame is None:
-                break
-            prev2, prev, cur = prev, cur, frame
-            if f < f0 or f in have:
-                continue
-            px, py = predict_at(hits, f)
-            x1 = int(min(max(0, px - win / 2), max(0, width - win)))
-            y1 = int(min(max(0, py - win / 2), max(0, height - win)))
-            near = [(np.hypot(x - px, y - py), x, y, c, w) for x, y, c, w, _ in
-                    self._yolo_hits(model, frame[y1:y1 + win, x1:x1 + win], classes, win, 0.05, x1, y1)]
-            near = [n for n in near if n[0] <= gate]
-            if not near:  # ball too small for YOLO: colour/motion inside the gate, kept only if YOLO brackets it
-                motion = [(np.hypot(x - px, y - py), x, y, c, 2.0 * r) for x, y, r, c in self.detect_color_motion_ball(
-                    cur, prev, (x1, x1 + win, y1, y1 + win), "auto", prev2, return_all=True)]
-                motion = [n for n in motion if n[0] <= gate]
-                if motion:
-                    filled.append((f, *min(motion)[1:]))
-                continue
-            _, x, y, c, w = min(near)
-            if not first <= f <= last:  # extending: the nearest known hit must be left behind at flight speed
-                n = min(hits, key=lambda h: abs(h[0] - f))
-                if np.hypot(x - n[1], y - n[2]) < min_step * abs(f - n[0]):
-                    continue
-            hits.append((f, x, y, c, w))
-            first, last = min(first, f), max(last, f)
-        cap.release()
-        hits += [h for h in filled if first < h[0] < last]
-        return select_flight(hits, width, height) or flight
+    def _ball_in_window(self, f, frame, px, py, model, classes, win):
+        """Yields ball candidates (f, x, y, conf, width) in a native-resolution window around (px, py), one list per
+        model: the small one first, enlarged 2x (it sees far balls the big one misses), then the big one."""
+        h, w = frame.shape[:2]
+        x1 = int(min(max(0, px - win / 2), max(0, w - win)))
+        y1 = int(min(max(0, py - win / 2), max(0, h - win)))
+        for m, size in ((getattr(self, "scan_model", None), 2 * win), (model, win)):
+            if m is not None:
+                yield [(f, x, y, c, bw) for x, y, c, bw, _ in
+                       self._yolo_hits(m, frame[y1:y1 + win, x1:x1 + win], classes, size, 0.05, x1, y1)]
+
+    @staticmethod
+    def _gate(width, height) -> float:
+        return 2.0 * max(4.0, 0.006 * max(width, height))
+
+    def _refine_flight(self, video_path, model, classes, flight, width, height, total_frames, win=320, fps=30.0, cam=None, scan=None, frames=None, moving=()):
+        """Walks from the middle of the flight out to the release and to the catch, re-detecting the ball at native
+        resolution in a small window around the predicted path. Where the models are blind (ball in front of a wall
+        or a goal bar) the ball's own picture is matched instead; a match only counts between two model hits, so it
+        can bridge a gap but never extend the flight. `cam` is the camera offset per frame (hits exclude it) and
+        `scan` every full-frame hit, tried before the models are run again. `frames` lists the video frames to use when
+        some are skipped; hits, cam and scan are then numbered by position in that list. `moving` are colour/motion
+        hits, used where the models see nothing: a ball they do not know would lose the ends of its flight."""
+        gate, pad = self._gate(width, height), max(6, round(fps / 10))
+        frames = list(range(total_frames)) if frames is None else frames
+        cam = np.zeros((len(frames), 2)) if cam is None else cam
+        by_frame: dict = {}
+        for h in scan or flight:
+            by_frame.setdefault(int(h[0]), []).append(h)
+        k = len(flight) // 4 if len(flight) >= 8 else 0  # the ends of the scan may be the hand or the glove: re-check them
+        hits, matched = list(flight[k:len(flight) - k]), {}
+        start = int(hits[0][0])
+        patch = None
+
+        def cut(frame, x, y, r):
+            x, y = int(round(x)), int(round(y))
+            return frame[max(0, y - r):y + r + 1, max(0, x - r):x + r + 1]
+
+        def look(f, frame):
+            """True: the model sees the ball; False: only its picture matches; None: lost."""
+            nonlocal patch
+            ox, oy = cam[f]
+            known = next((h for h in hits if h[0] == f), None)
+            if known is None:
+                last = min(hits, key=lambda h: abs(h[0] - f))
+                guesses = [predict_at(hits, f)]
+                gx, gy = predict_at(hits + list(matched.values()), f)
+                if abs(f - last[0]) > 2:  # blind for a while: the matches may know better where it went
+                    guesses.append((gx, gy))
+                outside = not hits[0][0] < f < hits[-1][0]
+                sure = (0.3 if abs(f - last[0]) > 2 else 0.1) if outside else 0.05  # going on after a gap takes a clear hit
+
+                def fits(h):
+                    return (h[3] >= sure and same_ball(h[4], last[4]) and distance(h) <= gate
+                            and not (outside and not still_flying(hits, f, h[1], h[2], *nearest(h))))
+
+                def nearest(h):
+                    return min(guesses, key=lambda g: np.hypot(h[1] - g[0], h[2] - g[1]))
+
+                def distance(h):
+                    return np.hypot(h[1] - nearest(h)[0], h[2] - nearest(h)[1])
+
+                def candidates():
+                    yield by_frame.get(f, [])
+                    for found in self._ball_in_window(f, frame, gx + ox, gy + oy, model, classes, win):
+                        yield [(f, x - ox, y - oy, c, w) for _, x, y, c, w in found]
+                    yield [h for h in moving if h[0] == f]
+                known = next((min(ok, key=distance) for ok in ([h for h in c if fits(h)] for c in candidates()) if ok), None)
+                if known is not None:
+                    hits.append(known)
+                    hits.sort()
+            if known is not None:
+                r = max(3, int(round(0.4 * known[4])))
+                patch = (cut(frame, known[1] + ox, known[2] + oy, r), r, known[4])
+                return True
+            tpl, r, size = patch
+            area = cut(frame, gx + ox, gy + oy, r + int(gate / 2))
+            if min(area.shape[:2]) < 2 * r + 1 or tpl.shape[:2] != (2 * r + 1, 2 * r + 1):
+                return None
+            _, val, _, (mx, my) = cv2.minMaxLoc(cv2.matchTemplate(area, tpl, cv2.TM_CCOEFF_NORMED))
+            if not val >= 0.65:  # NaN on a plain patch
+                return None
+            x0, y0 = (max(0, int(round(v)) - r - int(gate / 2)) for v in (gx + ox, gy + oy))
+            matched[f] = (f, float(x0 + mx + r - ox), float(y0 + my + r - oy), 0.5 * float(val), size)
+            return False
+
+        def walk(frames, step):
+            lost = 0
+            for f, frame in frames:
+                state = look(f, frame)
+                lost = 0 if state else lost + (1 if state is None else 0)
+                end = hits[-1][0] if step > 0 else hits[0][0]
+                if lost > pad or (f - end) * step > 3 * pad:
+                    return
+
+        def read(a, b):
+            at = frames[a]
+            cap = open_at(video_path, at)
+            try:
+                for f in range(a, b):
+                    while at < frames[f] and cap.grab():
+                        at += 1
+                    ret, frame = cap.read()
+                    at += 1
+                    if not ret or frame is None:
+                        return
+                    yield f, frame
+            finally:
+                cap.release()
+
+        # videos only decode forwards: keep up to 300 MB of frames before the start for the walk back
+        chunk = max(pad, int(3e8 // (width * height * 3)))
+
+        def read_back(b):
+            while b > 0:
+                a = max(0, b - chunk)
+                yield from reversed(list(read(a, b)))
+                b = a
+        base = max(0, start - chunk)
+        video = read(base, len(frames))
+        before = list(islice(video, start - base))
+        first = next(video, None)
+        if first:
+            walk(chain([first], video), 1)
+            look(*first)  # the picture of the ball where the walk back begins
+            walk(chain(reversed(before), read_back(base)), -1)
+        video.close()
+        got, kept = {h[0] for h in hits}, []
+        for f, m in sorted(matched.items()):  # matches were made looking one way: check them against both sides
+            around = [h for h in hits if h[0] < f][-3:] + [h for h in hits if h[0] > f][:3]
+            if f not in got and hits[0][0] < f < hits[-1][0]:
+                x, y = predict_at(around, f)
+                if np.hypot(m[1] - x, m[2] - y) <= max(3.0, 0.5 * m[4]):
+                    kept.append(m)
+        return trim_windup(trim_stopped(sorted(hits + kept)), fps)
 
     def track_video(
         self,
@@ -469,9 +659,9 @@ class PitchTracker:
         time_window: Optional[Tuple[float, float]] = None,
     ) -> Tuple[List[TrajectoryPoint], float, Tuple[int, int]]:
         """
-        1. Scan: YOLO on every frame (stride 2 for long clips) at 640px; colour/motion
-           candidates are used only if YOLO yields no flight.
-        2. Select: the flight is the longest consistent moving quadratic path (select_flight).
+        1. Scan: YOLO on every frame (every second one in long high frame rate clips), and how far the camera
+           moved: everything below works relative to the background, so a shaky phone is not a moving ball.
+        2. Select: the path that moves most like a pitched ball (select_flight).
         3. Refine: native-resolution windows along the path fill gaps and recover the true ends.
         Returns measured ball centres from first to last flight frame, gaps filled by PCHIP.
         """
@@ -487,29 +677,32 @@ class PitchTracker:
         if time_window:
             lo = max(0, min(total_frames, int(time_window[0] * fps)))
             hi = max(lo, min(total_frames, int(np.ceil(time_window[1] * fps)) + 1))
-            cap.set(cv2.CAP_PROP_POS_FRAMES, lo)
+            cap.release()
+            cap = open_at(video_path, lo)
         n = float(max(1, hi - lo))
 
         raw_persp = (perspective or "auto").lower().strip()
         is_normal = (mode or "baseball").lower().strip() in ["normal", "general"] or raw_persp in ["normal", "general"]
-        model = self._get_model(is_normal)
-        classes = self._get_target_classes(model, is_normal)
-        small = getattr(self, "scan_model", None)
-        scanner = small if small is not None and not is_normal else model
+        # "normal" only means no strike zone: the ball is found the same way (the generic YOLO missed most throws)
+        model = self.model
+        classes = self._class_ids(model, "baseball", "ball", "sports ball")
+        scanner = getattr(self, "scan_model", None) or model
         # home plate rides along in the ball scan for free; it anchors the strike zone (pipeline)
-        plate_cls = None if is_normal or scanner is None else next(
-            (int(k) for k, v in getattr(scanner, "names", {}).items() if str(v).lower() == "homeplate"), None)
+        plate_cls = None if is_normal else (self._class_ids(scanner, "homeplate") or [None])[0]
         scan_classes = classes + [plate_cls] if classes is not None and plate_cls is not None else classes
         # full-frame scan only seeds the flight; _refine_flight restores native resolution.
         # The small model was trained at 1280 and is cheap enough to scan there.
         scan_sz = 1280 if scanner is not model else 640
-        stride = 1 if hi - lo <= 300 else 2
+        stride = 1 if hi - lo <= 300 or fps < 50 else 2
 
         yolo_hits, plates = [], []
+        cam, change, before = np.zeros((hi + 1, 2)), np.full(hi + 1, 255.0), None  # camera offset in px, picture change
         for f in range(lo, hi if model is not None else lo):
             ret, frame = cap.read()
             if not ret or frame is None:
                 break
+            before, (dx, dy), change[f] = self._camera_step(before, frame)
+            cam[f:] += (dx, dy)
             if f % stride == 0:
                 for x, y, c, w, k in self._yolo_hits(scanner, frame, scan_classes, scan_sz, conf_thresh):
                     if k == plate_cls:
@@ -522,12 +715,44 @@ class PitchTracker:
         # (cx, cy, width) of the plate; a few hits required so one stray box can't place the zone
         self.last_plate = tuple(float(v) for v in np.median(plates, axis=0)) if len(plates) >= 3 else None
 
-        flight = select_flight(yolo_hits, width, height)
+        # Work in picture numbers and background coordinates. Some files repeat pictures (50 fps footage saved at
+        # 60 fps): the ball seems to stop and jump, unless every picture counts once.
+        repeat = [change[f] < 0.25 * np.median(change[max(lo, f - 6):f + 7]) for f in range(lo, hi)]
+        frames = [f for f, r in zip(range(lo, hi), repeat) if not r]
+        number = {f: i for i, f in enumerate(frames)}
+
+        def settle(hits):
+            return [(number[f], x - cam[f, 0], y - cam[f, 1], c, w) for f, x, y, c, w in hits if f in number]
+
+        def in_picture(flight):
+            return [(frames[i], x + cam[frames[i], 0], y + cam[frames[i], 1], c, w) for i, x, y, c, w in flight]
+
+        def find(moving=()):
+            """The best flight followed to both ends. A person, bat or glove can look like a pitch for a few frames; the
+            whole path gives it away, so unless it is clearly a pitch the next best ones are tried too."""
+            scan, moving, best = settle(yolo_hits), settle(moving), None
+            hits = scan + moving
+            for _ in range(3):
+                flight = select_flight(hits, width, height, fps)
+                if not flight:
+                    break
+                if model is None:
+                    return flight
+                whole = self._refine_flight(video_path, model, classes, flight, width, height, hi, fps=fps,
+                                            cam=cam[frames], scan=scan, frames=frames, moving=moving)
+                if pitch_motion(in_picture(whole), fps) and flight_score(whole, fps) > flight_score(best, fps):
+                    best = whole  # moves against the background and in the picture: neither shake nor zoom fakes both
+                if flight_score(best, fps) >= 10.0:
+                    break
+                used = set(whole) | set(flight)
+                hits = [h for h in hits if h not in used]
+            return best
+
+        flight = find()
         if not flight and model is not None and max(width, height) > 1.5 * scan_sz:
             # ball can shrink below YOLO's reach at 640 on HD/portrait frames: one slower 1280 pass
             # (every other frame) before trusting colour/motion, which latches onto arms and sleeves
-            cap = cv2.VideoCapture(video_path)
-            cap.set(cv2.CAP_PROP_POS_FRAMES, lo)
+            cap = open_at(video_path, lo)
             for f in range(lo, hi):
                 if progress_callback:
                     progress_callback(0.8 + 0.15 * (f - lo) / n)
@@ -538,12 +763,16 @@ class PitchTracker:
                     break
                 yolo_hits += [(f, x, y, c, w) for x, y, c, w, _ in self._yolo_hits(model, frame, classes, 1280, conf_thresh)]
             cap.release()
-            flight = select_flight(yolo_hits, width, height)
-        if not flight:  # only now: scanning whole frames for motion is not free
-            flight = select_flight(self._motion_hits(video_path, lo, hi, stride, ball_type), width, height)
-        if flight and model is not None:
-            for _ in range(2):
-                flight = self._refine_flight(video_path, model, classes, flight, width, height, hi, lo=lo)
+            flight = find()
+        if flight_score(flight, fps) < 10.0:
+            # the model alone is not convincing, or saw only part of the flight (too few frames: speed too high): add
+            # what moves. That includes arms, so ask for a clear path, and give no answer rather than a made-up one
+            moved = find(self._motion_hits(video_path, lo, hi, stride, ball_type, cam))
+            weak = flight_score(flight, fps) < 8.0
+            if flight_score(moved, fps) >= 10.0 and (weak or moved[0][0] <= flight[0][0] and flight[-1][0] <= moved[-1][0]):
+                flight = moved  # a fair path may be extended, not swapped for another one (an arm can score higher)
+            elif weak:
+                flight = None
         if progress_callback:
             progress_callback(1.0)
 
@@ -551,6 +780,7 @@ class PitchTracker:
             self.last_resolved_perspective = "normal" if is_normal else raw_persp
             return [], fps, (width, height)
 
+        flight = in_picture(flight)
         dx, dy = flight[-1][1] - flight[0][1], flight[-1][2] - flight[0][2]
         if is_normal:
             self.last_resolved_perspective = "normal"
