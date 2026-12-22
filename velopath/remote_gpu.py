@@ -21,13 +21,13 @@ def _get_local_tracker_hash() -> str:
         import velopath.tracker
         if hasattr(velopath.tracker, "__file__") and velopath.tracker.__file__:
             with open(velopath.tracker.__file__, "rb") as f:
-                return hashlib.sha256(f.read()).hexdigest()
+                return hashlib.sha256(f.read().replace(b"\r\n", b"\n")).hexdigest()
     except Exception:
         pass
     p = os.path.join(os.path.dirname(__file__), "tracker.py")
     if os.path.exists(p):
         with open(p, "rb") as f:
-            return hashlib.sha256(f.read()).hexdigest()
+            return hashlib.sha256(f.read().replace(b"\r\n", b"\n")).hexdigest()
     return ""
 
 
@@ -123,7 +123,7 @@ class RemoteTracker:
             local_hash = _get_local_tracker_hash()
             remote_hash = health.get("code", "")
             if not remote_hash or (local_hash and local_hash != remote_hash):
-                print("[RemoteGPU] worker runs different tracker code, using this computer")
+                print("[RemoteGPU] The GPU worker has an older VeloPath. Build a new package (python worker/package.py) and send it; using this computer.")
                 raise RuntimeError("worker runs different tracker code, using this computer")
 
             if health.get("busy"):

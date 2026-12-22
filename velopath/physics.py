@@ -1,8 +1,28 @@
 """
 Physics and kinematics engine for pitch velocity, flight time, and movement break calculation.
 """
+from math import exp
 from typing import List, Tuple
 import numpy as np
+
+# diameter (in), drag k (1/in): the ball slows by k * v^2, k = rho * Cd * A / (2 m)
+BALLS = {
+    "baseball": (2.9, 1.54e-4),
+    "softball": (3.82, 2.1e-4),
+    "cricket": (2.83, 1.36e-4),
+    "tennis": (2.6, 4.95e-4),  # light and fuzzy: loses about a third of its speed over a cricket pitch
+}
+
+
+def ball_spec(ball_type: str, distance_ft: float) -> Tuple[float, float]:
+    """(diameter, drag k) from the ball the user chose, else from what is played at that distance."""
+    if 40.0 <= distance_ft < 44.0:
+        return BALLS["softball"]  # yellow balls included
+    if ball_type in ("tennis_cricket", "tennis", "yellow"):
+        return BALLS["tennis"]
+    if ball_type in ("cricket", "leather_cricket", "red", "pink_cricket") or 56.0 <= distance_ft < 59.5:
+        return BALLS["cricket"]
+    return BALLS["baseball"]
 
 
 def calculate_velocity_kmh(velocity_mph: float) -> float:
@@ -17,10 +37,10 @@ def calculate_advanced_velocity(
     ball_type: str = "baseball"
 ) -> dict:
     """
-    Physically grounded velocity calculation using Alan Nathan aerodynamic drag model.
+    Release and plate speed from flight time under quadratic air drag (dv/dt = -k v^2, solved exactly).
     Accounts for:
     1. Pitcher release extension (e.g. 5.5 ft for regulation baseball).
-    2. Aerodynamic drag deceleration (release speed vs plate arrival speed).
+    2. Drag of the ball actually thrown (see BALLS).
     The tracked flight is assumed to run from release to the glove/bat; a track that misses either
     end overstates speed, which is why the pipeline reports the +-1-frame error alongside it.
     
@@ -28,7 +48,7 @@ def calculate_advanced_velocity(
         distance_ft: Presumed mound/bowler to plate/crease distance (e.g. 60.5, 58.0, 46.0, 43.0, 35.0).
         elapsed_frames: Number of elapsed frames between first and last tracked detection.
         fps: Video frames per second.
-        ball_type: 'baseball', 'tennis_cricket', or 'softball'.
+        ball_type: 'auto', 'baseball', 'tennis_cricket', ...; decides the drag (see ball_spec).
         
     Returns:
         Dictionary with:
@@ -78,11 +98,11 @@ def calculate_advanced_velocity(
     v_avg_fps = effective_dist_ft / max(0.01, time_s)
     v_avg_mph = v_avg_fps * (3600.0 / 5280.0)
 
-    # Aerodynamic drag adjustment (Alan Nathan model, Cd = 0.31, rho = 1.225 kg/m^3)
-    # k_drag approx 0.00115 / ft. Release speed is ~5% higher than average, plate is ~5% lower.
-    drag_factor = 0.05 if nominal_flight_dist >= 45.0 else 0.03
-    release_mph = round(float(v_avg_mph * (1.0 + drag_factor)), 1)
-    plate_mph = round(float(v_avg_mph * (1.0 - drag_factor)), 1)
+    # v falls as exp(-k x), so t = (exp(k D) - 1) / (k v_release)
+    kd = ball_spec(ball_type, distance_ft)[1] * effective_dist_ft * 12.0
+    v_release = v_avg_mph * (exp(kd) - 1.0) / kd
+    release_mph = round(float(v_release), 1)
+    plate_mph = round(float(v_release * exp(-kd)), 1)
     avg_mph = round(float(v_avg_mph), 1)
 
     # Full flight time in ms (actual measured elapsed time)
@@ -149,22 +169,17 @@ def calculate_pitch_break(
 
 def classify_pitch_type(velocity_mph: float, vert_break_in: float, horz_break_in: float) -> str:
     """
-    Classify pitch type based on velocity and break characteristics.
+    Pitch name from its spin movement in inches (vert_break_in: + = drop, gravity excluded).
+    Movement decides, not speed: a 60 mph youth fastball rides like a 95 mph one, and an ordinary fastball
+    runs 5-10in sideways. Speed only separates a sinker from a sweeper, which move alike (handedness is unknown).
     """
-    if velocity_mph >= 85.0:
-        if abs(horz_break_in) >= 4.0:
-            return "Cutter" if horz_break_in < 0 else "Sinker"
-        return "Fastball"
-    elif velocity_mph >= 70.0:
-        if vert_break_in >= 5.0 and abs(horz_break_in) >= 3.0:
-            return "Curveball"
-        elif abs(horz_break_in) >= 5.0:
-            return "Slider"
-        return "Changeup"
-    else:
-        # Slower pitch / softball / youth
-        if vert_break_in >= 6.0:
-            return "Dropball"
-        elif abs(horz_break_in) >= 4.0:
-            return "Sweeper"
-        return "Off-speed"
+    rise, side = -vert_break_in, abs(horz_break_in)
+    if rise >= 10.0:
+        return "Four-seam"
+    if rise <= -5.0:
+        return "Curveball" if velocity_mph >= 45.0 else "Dropball"
+    if side >= 10.0:
+        return "Sinker" if velocity_mph >= 85.0 or rise >= 4.0 else "Sweeper"
+    if rise >= 4.0:
+        return "Cutter" if side < 5.0 else "Fastball"
+    return "Fastball" if velocity_mph >= 90.0 else "Slider"

@@ -25,81 +25,51 @@ def get_local_ip() -> str:
     except Exception:
         return "127.0.0.1"
 
-def has_nvidia_hardware() -> bool:
-    """Detects whether an NVIDIA GPU is physically present on this computer."""
-    try:
-        for p in ["nvidia-smi", r"C:\Windows\System32\nvidia-smi.exe", r"C:\Program Files\NVIDIA Corporation\NVSMI\nvidia-smi.exe"]:
-            try:
-                subprocess.check_call([p], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                return True
-        
-            except Exception:
-                pass
+def nvidia_gpu_name() -> str:
+    """Name of the NVIDIA card in this computer, "" if there is none (works before PyTorch is installed)."""
+    for cmd in (["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
+                ["powershell", "-NoProfile", "-Command", "(Get-CimInstance Win32_VideoController).Name"]):
+        try:
+            out = subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL, timeout=20)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        for line in out.splitlines():
+            if "nvidia" in line.lower() or cmd[0] == "nvidia-smi" and line.strip():
+                return line.strip()
+    return ""
 
 
-    except Exception:
-        pass
-    try:
-        # PowerShell video controller check
-        ps_cmd = 'Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name'
-        out = subprocess.check_output(['powershell', '-NoProfile', '-Command', ps_cmd], text=True, stderr=subprocess.DEVNULL)
-        return 'nvidia' in out.lower()
-    except Exception:
-        pass
-    return False
+def cuda_works() -> bool:
+    """Whether PyTorch can compute on the GPU. Runs in its own process, so a fresh install needs no restart."""
+    test = "import torch; assert torch.cuda.is_available(); torch.zeros(1, device='cuda') + 1"
+    return subprocess.call([sys.executable, "-c", test], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
 
-def check_and_install_gpu_torch():
-    """Ensures PyTorch with CUDA support is installed for NVIDIA GPUs."""
-    try:
-        import torch
-        if torch.cuda.is_available():
-            print(f"[VeloPath AI] Active CUDA GPU detected: {torch.cuda.get_device_name(0)}")
-            return
-    except ImportError:
-        pass
 
-    if not has_nvidia_hardware():
-        print("[VeloPath AI] No NVIDIA GPU hardware detected on this machine. Running in optimized CPU mode.")
+def ensure_gpu_torch() -> None:
+    """Installs the CUDA build of PyTorch if this computer has an NVIDIA card that isn't usable yet."""
+    gpu = nvidia_gpu_name()
+    if not gpu:
+        print("[VeloPath AI] No NVIDIA GPU in this computer; running on the CPU.")
         return
-
-    # Loop guard: only try GPU setup once per session
-    if os.environ.get("_VELOPATH_GPU_CHECKED"):
+    if cuda_works():
+        print(f"[VeloPath AI] GPU ready: {gpu}")
         return
-    os.environ["_VELOPATH_GPU_CHECKED"] = "1"
-
-    # Python version compatibility check (PyTorch CUDA requires Python 3.10, 3.11, or 3.12)
-    if sys.version_info >= (3, 13):
-        print("\n" + "=" * 60)
-        print(f" [WARNING] Python {sys.version_info.major}.{sys.version_info.minor} detected!")
-        print(" PyTorch CUDA does not support Python 3.13 or 3.14 yet.")
-        print(" To run on your NVIDIA GPU, please install Python 3.11 or 3.12:")
-        print(" https://www.python.org/downloads/release/python-3119/")
-        print(" Running in CPU fallback mode for now.")
-        print("=" * 60 + "\n")
-        return
-
-    print("\n" + "=" * 60)
-    print(" NVIDIA GPU hardware found! Installing PyTorch with CUDA 12.1...")
-    print(" This enables 10-15x faster ball tracking on your GPU!")
-    print("=" * 60 + "\n")
-
-    cmd = [
-        sys.executable, "-m", "pip", "install",
-        "--upgrade",
-        "torch", "torchvision",
-        "--index-url", "https://download.pytorch.org/whl/cu121"
-    ]
+    # RTX 50 cards need cu128; cu126 covers every older card. Both have builds for Python 3.10 to 3.14.
+    index = "cu128" if "RTX 50" in gpu else "cu126"
+    print(f"[VeloPath AI] {gpu} found. Installing PyTorch with CUDA ({index}), about 2.5 GB the first time...")
     try:
-        subprocess.check_call(cmd)
-        test_cmd = [sys.executable, "-c", "import torch; exit(0 if torch.cuda.is_available() else 1)"]
-        if subprocess.call(test_cmd) == 0:
-            print("\n[VeloPath AI] CUDA PyTorch installed! Restarting launcher to initialize GPU...")
-            os.execv(sys.executable, [sys.executable] + sys.argv)
-        else:
-            print("\n[VeloPath AI] PyTorch was installed, but CUDA could not be activated.")
-            print("Running in CPU mode.\n")
-    except Exception as e:
-        print(f"[VeloPath AI] Note: Could not auto-install CUDA PyTorch: {e}")
+        # force-reinstall: pip otherwise keeps an installed CPU build of the same or a newer version
+        subprocess.check_call([sys.executable, "-m", "pip", "install", "--force-reinstall", "torch", "torchvision",
+                               "--index-url", f"https://download.pytorch.org/whl/{index}"])
+    except subprocess.CalledProcessError as e:
+        print(f"[VeloPath AI] The GPU install failed ({e}); running on the CPU.")
+        return
+    if cuda_works():
+        print(f"[VeloPath AI] GPU ready: {gpu}")
+    else:
+        print("[VeloPath AI] PyTorch is installed but the GPU doesn't respond. Update the NVIDIA driver "
+              "(nvidia.com/drivers) and start again; running on the CPU for now.")
+
 
 def check_requirements():
     """Installs required packages if missing."""
@@ -187,7 +157,7 @@ def main():
 
     # 2. GPU Check
     if args.gpu:
-        check_and_install_gpu_torch()
+        ensure_gpu_torch()
 
     # 3. Dependencies
     check_requirements()
@@ -202,6 +172,8 @@ def main():
     if small_model_path:
         print(f"[*] Fast Scan Model:     {small_model_path}")
     print(f"[*] Compute Device:      {device_name}")
+    if device_id == "cpu" and not args.gpu and nvidia_gpu_name():
+        print("[*] This computer has an NVIDIA GPU that is not in use. Start with gpu.bat to set it up.")
     # friend's GPU worker: connect_remote prints whether it is used; the tracker connects again on first upload
     from velopath.remote_gpu import connect_remote
     connect_remote(os.path.join(repo_root, "gpu_worker.json"))
@@ -212,7 +184,10 @@ def main():
     print(f"  Web Interface (Network): http://{local_ip}:{active_port}")
     print("-" * 60 + "\n")
 
-    # 5. Start Server
+    # 5. Start Server; the models load meanwhile so the first pitch doesn't wait for them
+    import threading
+    from velopath.pipeline import warm_up
+    threading.Thread(target=warm_up, daemon=True).start()
     import uvicorn
     try:
         uvicorn.run("velopath.server:app", host=args.host, port=active_port, reload=False)

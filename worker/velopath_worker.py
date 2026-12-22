@@ -53,14 +53,14 @@ def compute_tracker_code_hash() -> str:
         import velopath.tracker
         if hasattr(velopath.tracker, "__file__") and velopath.tracker.__file__:
             with open(velopath.tracker.__file__, "rb") as f:
-                return hashlib.sha256(f.read()).hexdigest()
+                return hashlib.sha256(f.read().replace(b"\r\n", b"\n")).hexdigest()
     except Exception:
         pass
     for rel in ("../velopath/tracker.py", "velopath/tracker.py"):
         p = os.path.join(HERE, rel)
         if os.path.exists(p):
             with open(p, "rb") as f:
-                return hashlib.sha256(f.read()).hexdigest()
+                return hashlib.sha256(f.read().replace(b"\r\n", b"\n")).hexdigest()
     return ""
 
 

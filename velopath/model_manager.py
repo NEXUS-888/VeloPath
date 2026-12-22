@@ -181,16 +181,22 @@ def resolve_model_path(auto_download: bool = True) -> Optional[str]:
 
 def get_acceleration_device() -> Tuple[str, str]:
     """
-    Detects best available compute device across platforms (CUDA / MPS / CPU).
-    Returns: (device_str, display_name)
+    (device, name) to run on: the NVIDIA GPU, else Apple GPU, else CPU. VELOPATH_DEVICE=cpu forces the CPU.
+    A GPU counts only if it can really compute: PyTorch reports cards as available that its build has no code for.
     """
+    if os.environ.get("VELOPATH_DEVICE", "").lower() == "cpu":
+        return ("cpu", "CPU")
     try:
         import torch
         if torch.cuda.is_available():
-            device_name = torch.cuda.get_device_name(0)
-            return ("0", f"NVIDIA GPU CUDA ({device_name})")
-        if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
-            return ("mps", "Apple Silicon MPS GPU")
+            name = torch.cuda.get_device_name(0)
+            try:
+                torch.zeros(1, device="cuda") + 1
+                return ("0", name)
+            except Exception as e:
+                print(f"[VeloPath AI] {name} found but unusable ({e}); using the CPU. Run gpu.bat to repair the GPU setup.")
+        elif hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+            return ("mps", "Apple GPU")
     except Exception:
         pass
-    return ("cpu", "CPU (Corridor ROI Optimized)")
+    return ("cpu", "CPU")

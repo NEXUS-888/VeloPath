@@ -133,6 +133,7 @@ class PitchCallResult:
     zone_x_max: float
     zone_y_max: float
     dist_to_center_in: float
+    margin_in: float = 0.0  # inches inside (+) or outside (-) the edge of the call: how close it was
 
 
 def evaluate_pitch(
@@ -144,6 +145,7 @@ def evaluate_pitch(
     Evaluates whether a pitch crossing the plate is a STRIKE or a BALL.
     According to official ABS rules: if ANY part of the baseball intersects
     the strike zone box (including the ball radius buffer), it is a STRIKE.
+    The ball is round, so at a corner it must reach the corner itself, not just both edges.
     Scale comes from the zone itself (17in wide); ball_radius defaults to a baseball at that scale.
     """
     bx, by = plate_cross_point
@@ -151,13 +153,13 @@ def evaluate_pitch(
     if ball_radius is None:
         ball_radius = BALL_RADIUS_IN * pixels_per_inch
 
-    # Expanded zone by ball radius for full intersection check
-    eff_x_min = strike_zone.x_min - ball_radius
-    eff_x_max = strike_zone.x_max + ball_radius
-    eff_y_min = strike_zone.y_min - ball_radius
-    eff_y_max = strike_zone.y_max + ball_radius
+    # signed distance from the ball's centre to the zone outline, + = inside
+    dx = max(strike_zone.x_min - bx, bx - strike_zone.x_max)
+    dy = max(strike_zone.y_min - by, by - strike_zone.y_max)
+    inside = -max(dx, dy) if max(dx, dy) <= 0 else -((max(dx, 0.0) ** 2 + max(dy, 0.0) ** 2) ** 0.5)
+    margin_px = inside + ball_radius
 
-    is_strike = (eff_x_min <= bx <= eff_x_max) and (eff_y_min <= by <= eff_y_max)
+    is_strike = margin_px >= 0
     call = "STRIKE" if is_strike else "BALL"
 
     # Distance to center in inches
@@ -176,4 +178,5 @@ def evaluate_pitch(
         zone_x_max=strike_zone.x_max,
         zone_y_max=strike_zone.y_max,
         dist_to_center_in=dist_in,
+        margin_in=round(float(margin_px / pixels_per_inch), 2),
     )

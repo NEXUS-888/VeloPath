@@ -8,8 +8,8 @@ import threading
 import cv2
 
 from velopath.tracker import PitchTracker, TrajectoryPoint
-from velopath.physics import calculate_pitch_break, classify_pitch_type, calculate_advanced_velocity, calculate_velocity_kmh
-from velopath.geometry3d import Camera, camera_from_taps, fit_pitch_3d
+from velopath.physics import calculate_pitch_break, classify_pitch_type, calculate_advanced_velocity, calculate_velocity_kmh, ball_spec
+from velopath.geometry3d import Camera, camera_from_taps, fit_pitch_3d, zone_box
 from velopath.strike_zone import StrikeZone, evaluate_pitch, PitchCallResult, PLATE_WIDTH_IN
 from velopath.renderer import PitchRenderer, output_size
 
@@ -21,6 +21,28 @@ _TRACK_LOCK = threading.Lock()  # YOLO predict isn't thread-safe and track_video
 def get_tracker() -> PitchTracker:
     """One tracker per process: loading YOLO weights costs seconds per request."""
     return PitchTracker()
+
+
+def warm_up() -> None:
+    """Loads the models ahead of the first clip (the launcher calls this in the background)."""
+    with _TRACK_LOCK:
+        get_tracker()
+
+
+def compute_label(tracker) -> str:
+    """Where this tracker's last clip ran, in words for the UI."""
+    model = getattr(tracker, "model", None)
+    if getattr(model, "gpu_name", None) and not getattr(model, "using_fallback", False):
+        return f"{model.gpu_name} (GPU worker)"
+    local = getattr(tracker, "fallback", None) or tracker
+    if getattr(local, "device", "cpu") != "cpu":
+        return f"{getattr(local, 'device_name', 'GPU')} (this computer)"
+    return "this computer"
+
+
+def loaded_compute() -> Optional[str]:
+    """Compute device of the loaded local models; None while they are still loading."""
+    return compute_label(get_tracker()) if get_tracker.cache_info().currsize else None
 
 
 _REMOTE_TRACKERS: Dict[Tuple[str, str, float], Any] = {}
@@ -65,12 +87,14 @@ def judge_pitch(
     strike_zone: StrikeZone,
     is_normal_mode: bool,
     zone_calibrated: bool,
+    crossing: Optional[Tuple[float, float]] = None,
 ) -> PitchCallResult:
     """
-    Plate crossing = last tracked point (the flight ends where the ball meets bat or glove, at the plate).
+    Plate crossing: the 3D fit's (exactly over the plate's front edge) when there is one, else the last tracked
+    point. The latter is where the ball meets bat or glove, a little behind the plate, so it reads slightly low.
     It never depends on the zone, so the call can't be self-confirming. No real zone -> no call.
     """
-    bx, by = float(points[-1].x), float(points[-1].y)
+    bx, by = crossing or (float(points[-1].x), float(points[-1].y))
     if is_normal_mode or not zone_calibrated:
         return PitchCallResult(
             is_strike=is_normal_mode,
@@ -107,20 +131,26 @@ def _analyze_and_render(
     max_dimension: Optional[int],
     report: Callable[[str, float], None],
     cam: Optional[Camera] = None,
+    capture_fps: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Speed, break, call and the rendered video for a tracked flight (source pixels in, UI pixels out).
     Shared by process_pitch_video and rerender_pitch so the two can never disagree.
     With a camera from plate + rubber taps, speed and break come from a 3D fit (measurement "3d");
+    capture_fps is the camera's real frame rate when the file plays back slower (slow motion);
     otherwise speed is distance / frames and break a 2D estimate (measurement "2d", no pitch-type guess)."""
     release_frame, plate_frame = pts[0].frame_idx, pts[-1].frame_idx
     elapsed_frames = max(1, plate_frame - release_frame)
-    vel = calculate_advanced_velocity(distance_ft=distance_ft, elapsed_frames=float(elapsed_frames), fps=fps, ball_type=ball_type)
+    real_fps = capture_fps or fps
+    vel = calculate_advanced_velocity(distance_ft=distance_ft, elapsed_frames=float(elapsed_frames), fps=real_fps, ball_type=ball_type)
+    diam_in, drag_k = ball_spec(ball_type, distance_ft)
+    stride_in = max(36.0, 12.0 * (distance_ft - vel["effective_distance_ft"]))
     velocity_pm_mph = round(vel["release_velocity_mph"] / elapsed_frames, 1)  # +-1 frame of whole-frame timing
     px_per_in = strike_zone.width / PLATE_WIDTH_IN  # zone is 17in wide: calibrated zone -> real inches
     horz_break_in, vert_break_in = calculate_pitch_break([(p.x, p.y) for p in pts], pixels_per_inch=px_per_in)
     measured = [p for p in pts if p.radius > 0]  # frames where the ball's size was actually seen
     fit = fit_pitch_3d([p.frame_idx for p in measured], [(p.x, p.y) for p in measured],
-                       [2 * p.radius for p in measured], fps, cam) if cam and not is_normal_mode else None
+                       [2 * p.radius for p in measured], real_fps, cam, ball_diam_in=diam_in, drag_k=drag_k,
+                       stride_in=stride_in) if cam and not is_normal_mode else None
     if fit:
         vel.update(release_velocity_mph=fit["release_mph"], release_velocity_kmh=calculate_velocity_kmh(fit["release_mph"]),
                    plate_velocity_mph=fit["plate_mph"], plate_velocity_kmh=calculate_velocity_kmh(fit["plate_mph"]),
@@ -130,7 +160,7 @@ def _analyze_and_render(
         pitch_tag = classify_pitch_type(fit["release_mph"], -fit["ivb_in"], fit["hb_in"])  # classifier wants drop
     else:
         pitch_tag = "Ball Flight" if is_normal_mode else "Pitch"  # a 2D break estimate is too weak to name pitches
-    call_result = judge_pitch(pts, strike_zone, is_normal_mode, zone_calibrated)
+    call_result = judge_pitch(pts, strike_zone, is_normal_mode, zone_calibrated, fit["plate_px"] if fit else None)
 
     os.makedirs(os.path.dirname(os.path.abspath(output_video_path)), exist_ok=True)
     report("Rendering video", 0.85)
@@ -174,6 +204,9 @@ def _analyze_and_render(
         "pitch_tag": pitch_tag,
         "is_strike": call_result.is_strike,
         "call": call_result.call,
+        "call_margin_in": call_result.margin_in,
+        "plate_x_in": fit["plate_x_in"] if fit else None,
+        "plate_z_in": fit["plate_z_in"] if fit else None,
         "zone_calibrated": zone_calibrated,
         "strike_zone": {
             "x_min": round(strike_zone.x_min * sx, 1),
@@ -189,6 +222,7 @@ def _analyze_and_render(
         "plate_frame": plate_frame,
         "elapsed_frames": elapsed_frames,
         "fps": fps,
+        "capture_fps": real_fps,
         "video_resolution": {"width": out_w, "height": out_h},
         "output_video_path": output_video_path,
         "trajectory": [{"frame": p.frame_idx, "x": round(p.x * sx, 1), "y": round(p.y * sy, 1),
@@ -213,6 +247,7 @@ def process_pitch_video(
     progress: Optional[Callable[[str, float], None]] = None,
     time_window: Optional[Tuple[float, float]] = None,
     tracker: Optional[Any] = None,
+    capture_fps: Optional[float] = None,
 ) -> Dict[str, Any]:
     """
     Tracks the ball, measures speed / break, makes the ABS call (when a real zone exists)
@@ -237,15 +272,7 @@ def process_pitch_video(
         )
         resolved_perspective = getattr(active_tracker, "last_resolved_perspective", None) or perspective
         plate = getattr(active_tracker, "last_plate", None)
-        gpu = getattr(getattr(active_tracker, "model", None), "gpu_name", None)
-        using_fallback = getattr(getattr(active_tracker, "model", None), "using_fallback", False)
-        if gpu and not using_fallback:
-            compute = f"{gpu} (GPU worker)"
-        elif getattr(active_tracker, "device", "") == "0":
-            dev_name = getattr(active_tracker, "device_name", "NVIDIA GPU")
-            compute = f"Local GPU ({dev_name})"
-        else:
-            compute = "this computer"
+        compute = compute_label(active_tracker)
 
     is_normal_mode = _is_normal(mode, resolved_perspective)
     if not trajectory_points:
@@ -294,13 +321,14 @@ def process_pitch_video(
             "plate_frame": 0,
             "elapsed_frames": 0,
             "fps": fps,
+            "capture_fps": capture_fps or fps,
             "video_resolution": {"width": out_w, "height": out_h},
             "output_video_path": output_video_path,
             "trajectory": [],
         }
 
     # A pitch lasts well under 1.5s: keep the 1.5s stretch that moves the most
-    max_flight_frames = int(round(1.5 * fps))
+    max_flight_frames = int(round(1.5 * (capture_fps or fps)))
     if len(trajectory_points) > max_flight_frames:
         span = max_flight_frames - 1
         best = max(range(len(trajectory_points) - span),
@@ -325,7 +353,7 @@ def process_pitch_video(
     result = _analyze_and_render(
         input_video_path, output_video_path, trajectory_points, fps, width, height, strike_zone, zone_calibrated,
         is_normal_mode, show_strike_zone, distance_ft, ball_type, resolved_perspective, pitch_number,
-        graphic_style, trim_to_pitch, hud_style, max_dimension, report,
+        graphic_style, trim_to_pitch, hud_style, max_dimension, report, capture_fps=capture_fps,
     )
     result["compute"] = compute
     report("Done", 1.0)
@@ -350,6 +378,7 @@ def rerender_pitch(
     plate_corners: Optional[list] = None,
     batter_height_in: float = BATTER_HEIGHT_IN,
     rubber_corners: Optional[list] = None,
+    capture_fps: Optional[float] = None,
 ) -> dict:
     """
     Fast re-render of an already tracked trajectory with a new strike zone or graphic style.
@@ -372,6 +401,14 @@ def rerender_pitch(
     if show_strike_zone is None:
         show_strike_zone = not is_normal_mode
 
+    # plate + rubber taps -> camera geometry for the 3D fit (None if the view can't resolve depth)
+    cam = None
+    if plate_corners and rubber_corners:
+        cam = camera_from_taps([(x / sx, y / sy) for x, y in plate_corners],
+                               [(x / sx, y / sy) for x, y in rubber_corners], (width, height),
+                               plate_to_rubber_in=12.0 * distance_ft - PLATE_WIDTH_IN,  # mounds are measured to the plate's back point
+                               rubber_width_in=18.0 if 44.0 <= distance_ft < 50.0 else 24.0)  # Little League rubber is narrower
+
     # zone: one the user set (drag / Apply) > built from plate taps > uncalibrated guess.
     # Taps keep coming with later re-renders for the 3D camera, so they must not undo a hand-dragged zone.
     zone_calibrated = bool(plate_corners or custom_strike_zone)
@@ -382,21 +419,17 @@ def rerender_pitch(
             x_max=float(custom_strike_zone["x_max"]) / sx,
             y_max=float(custom_strike_zone["y_max"]) / sy,
         )
+    elif cam:
+        strike_zone = zone_box(cam, batter_height_in)
     elif plate_corners:  # user tapped the plate's front corners on the rendered video
         (ax, ay), (bx, by) = plate_corners
         strike_zone = StrikeZone.from_plate_corners((ax / sx, ay / sy), (bx / sx, by / sy), batter_height_in)
     else:
         strike_zone = StrikeZone.get_preset_zone(width, height, view_type=perspective)  # same guess as process_pitch_video
 
-    # plate + rubber taps -> camera geometry for the 3D fit (None if the view can't resolve depth)
-    cam = None
-    if plate_corners and rubber_corners:
-        cam = camera_from_taps([(x / sx, y / sy) for x, y in plate_corners],
-                               [(x / sx, y / sy) for x, y in rubber_corners], (width, height))
-
     return _analyze_and_render(
         input_video_path, output_video_path, pts, fps, width, height, strike_zone, zone_calibrated,
         is_normal_mode, show_strike_zone, distance_ft, ball_type, perspective, pitch_number,
-        graphic_style, trim_to_pitch, hud_style, max_dimension, lambda stage, pct: None, cam=cam,
+        graphic_style, trim_to_pitch, hud_style, max_dimension, lambda stage, pct: None, cam=cam, capture_fps=capture_fps,
     )
 

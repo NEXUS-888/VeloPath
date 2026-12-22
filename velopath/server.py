@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field, field_validator
 import starlette.formparsers as _fp
 import urllib.parse
 
-from velopath.pipeline import process_pitch_video, rerender_pitch
+from velopath.pipeline import loaded_compute, process_pitch_video, rerender_pitch
 from velopath.scorebook import Game, PITCHES, PLAYS
 
 # Configure Starlette form parser to handle browser quirks (unicode filenames, RFC 5987, and videos > 1MB)
@@ -114,7 +114,7 @@ async def serve_index():
 @app.get("/api/health")
 @app.get("/health")
 async def health_check():
-    return {"status": "ok", "app": "VeloPath AI", "port": 8000}
+    return {"status": "ok", "app": "VeloPath AI", "compute": loaded_compute()}
 
 
 @app.get("/favicon.ico", include_in_schema=False)
@@ -181,6 +181,9 @@ class RerenderPayload(BaseModel):
     # two ends of the pitching rubber; with plate_corners this enables the 3D speed / break fit
     rubber_corners: Optional[List[Annotated[List[float], Field(min_length=2, max_length=2)]]] = Field(None, min_length=2, max_length=2)
 
+    # the camera's real frame rate when a slow-motion file plays back slower than it was filmed
+    capture_fps: Optional[float] = Field(None, ge=10, le=2000)
+
     @field_validator("plate_corners", "rubber_corners")
     @classmethod
     def corners_apart(cls, v):
@@ -204,6 +207,7 @@ def process_uploaded_video(
     job_id: Optional[str] = Form(None),
     start_s: Optional[float] = Form(None),
     end_s: Optional[float] = Form(None),
+    capture_fps: Optional[float] = Form(None, ge=10, le=2000),
 ):
     """Accepts an uploaded pitch video and returns Pitch Lab metrics and rendered video.
     Optional client-chosen job_id lets the UI poll /api/progress/{job_id} meanwhile."""
@@ -251,6 +255,7 @@ def process_uploaded_video(
             mode=mode,
             progress=progress,
             time_window=(start_s, end_s) if start_s is not None else None,
+            capture_fps=capture_fps,
         )
         result["video_id"] = file_id
         result["video_url"] = f"/api/video/{output_filename}"
@@ -429,6 +434,7 @@ def rerender_existing_pitch(payload: RerenderPayload):
                 plate_corners=payload.plate_corners,
                 batter_height_in=payload.batter_height_in,
                 rubber_corners=payload.rubber_corners,
+                capture_fps=payload.capture_fps,
             )
         result["video_id"] = payload.video_id
         result["video_url"] = f"/api/video/{output_filename}"

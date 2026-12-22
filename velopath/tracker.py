@@ -149,8 +149,8 @@ class PitchTracker:
     """
     def __init__(self, model_path: Optional[str] = None):
         self.model = None
-        self.device = "cpu"
-        
+        self.device, self.device_name = "cpu", "CPU"
+
         try:
             from velopath.model_manager import resolve_model_path, get_acceleration_device
             self.device, self.device_name = get_acceleration_device()
@@ -377,12 +377,38 @@ class PitchTracker:
 
     def _yolo_hits(self, model, img, classes, imgsz: int, conf: float, ox: float = 0.0, oy: float = 0.0) -> List[tuple]:
         """Returns (cx, cy, conf, width, cls) for every box YOLO finds in img, in full-frame coordinates."""
-        kwargs = {"conf": conf, "verbose": False, "imgsz": imgsz, "device": self.device}
+        kwargs = {"conf": conf, "verbose": False, "imgsz": imgsz}
         if classes is not None:
             kwargs["classes"] = classes
-        res = model.predict(img, **kwargs)[0].boxes
+        try:
+            # half precision is faster on NVIDIA cards, but the GTX 16 series returns NaNs with it
+            half = self.device == "0" and "GTX 16" not in getattr(self, "device_name", "")
+            res = model.predict(img, device=self.device, half=half, **kwargs)[0].boxes
+        except (RuntimeError, ValueError) as e:  # out of GPU memory, driver reset, GPU gone: finish the clip on the CPU
+            if self.device == "cpu":
+                raise
+            print(f"[PitchTracker] {self.device_name} failed ({e}); continuing on the CPU.")
+            self.device, self.device_name = "cpu", "CPU"
+            res = model.predict(img, device="cpu", half=False, **kwargs)[0].boxes
         return [((b[0] + b[2]) / 2.0 + ox, (b[1] + b[3]) / 2.0 + oy, float(c), float(b[2] - b[0]), int(k))
                 for b, c, k in zip(res.xyxy.tolist(), res.conf.tolist(), res.cls.tolist())]
+
+    def _motion_hits(self, video_path, lo: int, hi: int, stride: int, ball_type: str) -> List[tuple]:
+        """Colour/motion candidates over the whole frame: the last resort when the model finds no flight."""
+        cap = cv2.VideoCapture(video_path)
+        cap.set(cv2.CAP_PROP_POS_FRAMES, lo)
+        hits, prev, prev2 = [], None, None
+        for f in range(lo, hi):
+            ret, frame = cap.read()
+            if not ret or frame is None:
+                break
+            if f % stride == 0:
+                h, w = frame.shape[:2]
+                hits += [(f, x, y, c, 2.0 * r) for x, y, r, c in self.detect_color_motion_ball(
+                    frame, prev, (0, w, 0, h), ball_type, prev2, return_all=True)]
+                prev2, prev = prev, frame
+        cap.release()
+        return hits
 
     def _refine_flight(self, video_path, model, classes, flight, width, height, total_frames, pad=6, win=320, lo=0):
         """Re-detects the ball at native resolution in a small window around the predicted path,
@@ -479,22 +505,17 @@ class PitchTracker:
         scan_sz = 1280 if scanner is not model else 640
         stride = 1 if hi - lo <= 300 else 2
 
-        yolo_hits, motion_hits, plates = [], [], []
-        prev, prev2 = None, None
-        for f in range(lo, hi):
+        yolo_hits, plates = [], []
+        for f in range(lo, hi if model is not None else lo):
             ret, frame = cap.read()
             if not ret or frame is None:
                 break
             if f % stride == 0:
-                if model is not None:
-                    for x, y, c, w, k in self._yolo_hits(scanner, frame, scan_classes, scan_sz, conf_thresh):
-                        if k == plate_cls:
-                            plates.append((x, y, w))
-                        else:
-                            yolo_hits.append((f, x, y, c, w))
-                motion_hits += [(f, x, y, c, 2.0 * r) for x, y, r, c in self.detect_color_motion_ball(
-                    frame, prev, (0, width, 0, height), ball_type, prev2, return_all=True)]
-                prev2, prev = prev, frame
+                for x, y, c, w, k in self._yolo_hits(scanner, frame, scan_classes, scan_sz, conf_thresh):
+                    if k == plate_cls:
+                        plates.append((x, y, w))
+                    else:
+                        yolo_hits.append((f, x, y, c, w))
             if progress_callback:
                 progress_callback(0.8 * (f - lo) / n)
         cap.release()
@@ -518,7 +539,8 @@ class PitchTracker:
                 yolo_hits += [(f, x, y, c, w) for x, y, c, w, _ in self._yolo_hits(model, frame, classes, 1280, conf_thresh)]
             cap.release()
             flight = select_flight(yolo_hits, width, height)
-        flight = flight or select_flight(motion_hits, width, height)
+        if not flight:  # only now: scanning whole frames for motion is not free
+            flight = select_flight(self._motion_hits(video_path, lo, hi, stride, ball_type), width, height)
         if flight and model is not None:
             for _ in range(2):
                 flight = self._refine_flight(video_path, model, classes, flight, width, height, hi, lo=lo)
