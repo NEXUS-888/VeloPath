@@ -11,7 +11,8 @@
     <link rel="icon" type="image/svg+xml" href="/static/logo.svg">
     <link rel="icon" type="image/png" href="/static/logo.png">
     <!-- Tailwind CSS CDN -->
-    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- served locally (Tailwind Play 3.4.17, Lucide 1.95.0) so the app works at a field without internet -->
+    <script src="/static/vendor/tailwind.js"></script>
     <script>
         tailwind.config = {
             darkMode: 'class',
@@ -39,7 +40,7 @@
         }
     </script>
     <!-- Lucide Icons -->
-    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="/static/vendor/lucide.js"></script>
     <link rel="stylesheet" href="/static/style.css">
 </head>
 <body class="bg-pitchdark text-slate-100 min-h-screen flex flex-col font-sans antialiased selection:bg-pitchcyan selection:text-black">
@@ -586,31 +587,12 @@
                     <span id="overlayCallText" class="text-xs font-black tracking-wider uppercase px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/40">STRIKE</span>
                 </div>
 
-                <!-- Floating Bottom Calibration Dock (Only visible when calibrating) -->
-                <div id="zoneCalibrationDock" class="absolute bottom-4 left-1/2 -translate-x-1/2 glass-pill px-4 py-2 rounded-2xl flex items-center gap-3 z-30 shadow-2xl hidden border border-pitchcyan/40">
-                    <div class="flex items-center gap-2 text-xs font-bold text-pitchcyan">
-                        <i data-lucide="crosshair" class="w-4 h-4"></i>
-                        <span>Calibrating Strike Zone</span>
-                    </div>
-                    <span id="dockCallStatus" class="text-[10px] font-black px-2 py-0.5 rounded uppercase bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">IN ZONE</span>
-                    <div class="h-4 w-px bg-white/20"></div>
-                    <button id="dockTapPlateBtn" title="Tap the plate's two front corners (sets the strike zone), then the rubber's two ends for 3D speed and break (optional)" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-pitchcyan text-xs font-bold transition">Tap plate</button>
-                    <label class="text-[10px] text-slate-400 flex items-center gap-1" title="Batter height sets the zone's top and bottom (ABS: 53.5% / 27%)">Batter
-                        <input id="dockBatterHeight" type="number" min="36" max="96" step="1" value="72" class="w-12 bg-slate-900 border border-white/10 rounded px-1 text-white text-xs"> in
-                    </label>
-                    <button id="dockApplyBtn" class="px-3 py-1 rounded-lg bg-pitchcyan hover:bg-cyan-300 text-black text-xs font-bold transition flex items-center gap-1 shadow-md">
-                        <i data-lucide="check" class="w-3 h-3"></i> Apply
-                    </button>
-                    <button id="dockCancelBtn" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium transition">
-                        Cancel
-                    </button>
-                </div>
-
                 <!-- Pitch Window: mark the pitch before processing (only that part is tracked) -->
                 <div id="trimDock" class="absolute top-4 left-1/2 -translate-x-1/2 glass-pill px-4 py-2 rounded-2xl flex flex-wrap items-center justify-center gap-2 z-30 shadow-2xl hidden border border-pitchcyan/40 text-xs">
                     <span class="font-bold text-pitchcyan">Pitch window</span>
                     <button id="trimStartBtn" title="Scrub to just before release, then click" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium">Set start <span id="trimStartVal" class="tabular-nums text-pitchcyan">0.00s</span></button>
                     <button id="trimEndBtn" title="Scrub to just after the catch, then click" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium">Set end <span id="trimEndVal" class="tabular-nums text-pitchcyan">--</span></button>
+                    <label id="keepZoneLabel" class="hidden flex items-center gap-1 text-slate-300" title="Use the strike zone from the last clip. Only if the camera has not moved."><input id="keepZoneCheckbox" type="checkbox"> Same camera, keep zone</label>
                     <button id="trimProcessBtn" class="px-3 py-1 rounded-lg bg-pitchcyan hover:bg-cyan-300 text-black font-bold">Process</button>
                     <button id="trimWholeBtn" title="Track the entire clip (slower)" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300">Whole clip</button>
                 </div>
@@ -627,6 +609,26 @@
                     </div>
                 </div>
 
+            </div>
+
+            <!-- Calibration toolbar: below the video, so it can never cover a low zone (only visible when calibrating) -->
+            <div id="zoneCalibrationDock" class="glass-panel card-outer flex flex-wrap items-center gap-3 hidden">
+                <div class="flex items-center gap-2 text-xs font-bold text-pitchcyan">
+                    <i data-lucide="crosshair" class="w-4 h-4"></i>
+                    <span>Calibrating Strike Zone</span>
+                </div>
+                <span id="dockCallStatus" class="text-[10px] font-black px-2 py-0.5 rounded uppercase bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">IN ZONE</span>
+                <div class="h-4 w-px bg-white/20"></div>
+                <button id="dockTapPlateBtn" title="Tap the plate's two front corners (sets the strike zone), then the rubber's two ends for 3D speed and break (optional)" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-pitchcyan text-xs font-bold transition">Tap plate</button>
+                <label class="text-[10px] text-slate-400 flex items-center gap-1" title="Batter height sets the zone's top and bottom (ABS: 53.5% / 27%)">Batter
+                    <input id="dockBatterHeight" type="number" min="36" max="96" step="1" value="72" class="w-12 bg-slate-900 border border-white/10 rounded px-1 text-white text-xs"> in
+                </label>
+                <button id="dockApplyBtn" class="px-3 py-1 rounded-lg bg-pitchcyan hover:bg-cyan-300 text-black text-xs font-bold transition flex items-center gap-1 shadow-md">
+                    <i data-lucide="check" class="w-3 h-3"></i> Apply
+                </button>
+                <button id="dockCancelBtn" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium transition">
+                    Cancel
+                </button>
             </div>
 
             <!-- Integrated Studio Video Controller Bar -->
@@ -749,7 +751,7 @@
                     </div>
                     <div class="flex justify-between border-t border-white/5 pt-1 text-[11px]">
                         <span class="text-slate-400">Formula Proof:</span>
-                        <span id="proofFormulaStr" class="font-mono text-pitchcyan font-semibold truncate">--</span>
+                        <span id="proofFormulaStr" class="font-mono text-pitchcyan font-semibold">--</span>
                     </div>
                 </div>
 
@@ -1400,6 +1402,10 @@
                 <div class="flex items-center justify-between py-1.5 border-b border-white/5">
                     <span class="text-slate-300">Toggle Strike Zone Calibration</span>
                     <kbd class="px-2 py-0.5 rounded bg-slate-800 border border-white/10 font-mono text-pitchcyan">Z</kbd>
+                </div>
+                <div class="flex items-center justify-between py-1.5 border-b border-white/5">
+                    <span class="text-slate-300">Move Zone 1 px / 10 px (while calibrating)</span>
+                    <kbd class="px-2 py-0.5 rounded bg-slate-800 border border-white/10 font-mono text-pitchcyan">Arrows / Shift + Arrows</kbd>
                 </div>
                 <div class="flex items-center justify-between py-1.5 border-b border-white/5">
                     <span class="text-slate-300">Inspect Strike Zone (Zoom)</span>

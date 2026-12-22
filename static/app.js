@@ -56,6 +56,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const dockApplyBtn = document.getElementById('dockApplyBtn');
     const dockCancelBtn = document.getElementById('dockCancelBtn');
     const dockTapPlateBtn = document.getElementById('dockTapPlateBtn');
+    const dockCallStatus = document.getElementById('dockCallStatus');
     const dockBatterHeight = document.getElementById('dockBatterHeight');
     const videoZoneToggleBtn = document.getElementById('videoZoneToggleBtn');
     const videoStage = document.getElementById('videoStage');
@@ -415,11 +416,8 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
             const res = await fetch('/api/health');
             if (res.ok) {
-                const data = await res.json();
                 const hwEl = document.getElementById('hardwareText');
-                if (hwEl) {
-                    hwEl.textContent = 'Hardware Accelerated';
-                }
+                if (hwEl) hwEl.textContent = 'Server connected';  // the real device is shown once a clip has run on it
             }
         } catch (e) {}
     }
@@ -444,11 +442,15 @@ document.addEventListener('DOMContentLoaded', () => {
         if (window.lucide) window.lucide.createIcons();
     }
 
-    video.addEventListener('timeupdate', () => {
+    function syncScrubber() {
         if (!video.duration) return;
-        const pct = (video.currentTime / video.duration) * 100;
-        videoScrubber.value = pct;
+        videoScrubber.value = (video.currentTime / video.duration) * 100;
         currentTimeDisplay.textContent = `${video.currentTime.toFixed(2)}s`;
+    }
+    video.addEventListener('timeupdate', syncScrubber);
+    video.addEventListener('play', function tick() {  // timeupdate alone fires ~4x a second and looks jerky
+        syncScrubber();
+        if (!video.paused && !video.ended) requestAnimationFrame(tick);
     });
 
     video.addEventListener('loadedmetadata', () => {
@@ -461,18 +463,16 @@ document.addEventListener('DOMContentLoaded', () => {
         video.currentTime = (videoScrubber.value / 100) * video.duration;
     });
 
-    // 5. Frame Stepping (60 FPS standard ~0.0166s per frame)
-    const FRAME_STEP = 1.0 / 60.0;
-
-    stepBackBtn.addEventListener('click', () => {
+    // 5. Frame stepping at the clip's own frame rate, landing mid-frame so rounding never repeats or skips one
+    function stepFrame(delta) {
         video.pause();
-        video.currentTime = Math.max(0, video.currentTime - FRAME_STEP);
-    });
+        const fps = currentPitchData?.fps || 60;
+        const frame = Math.floor(video.currentTime * fps + 0.01) + delta;
+        video.currentTime = Math.max(0, Math.min(video.duration || 0, (frame + 0.5) / fps));
+    }
 
-    stepForwardBtn.addEventListener('click', () => {
-        video.pause();
-        video.currentTime = Math.min(video.duration || 10, video.currentTime + FRAME_STEP);
-    });
+    stepBackBtn.addEventListener('click', () => stepFrame(-1));
+    stepForwardBtn.addEventListener('click', () => stepFrame(1));
 
     // 6. Playback Speed Presets
     speedButtons.forEach(btn => {
@@ -544,6 +544,8 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     function applyPerspectivePreset(persp) {
+        if (!currentPitchData?.trajectory?.length) return;  // nothing to calibrate yet; the choice is sent with the upload
+        setCalibrationMode(true);  // first, so Cancel can bring the current zone back
         const vidW = currentPitchData?.video_resolution?.width || 1920;
         const vidH = currentPitchData?.video_resolution?.height || 1080;
         const isPortrait = vidH > vidW;
@@ -576,12 +578,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 h: Math.round(vidH * 0.20),
             };
         }
-        setCalibrationMode(true);
+        zoneUserSet = false;  // a preset is only a starting guess until the user drags or applies it
+        updateCallState(false, true, false);
         syncInteractiveBox();
     }
 
     function getVideoRenderedGeometry() {
-        const container = videoDropZone.getBoundingClientRect();
+        const container = { width: videoStage.offsetWidth, height: videoStage.offsetHeight };  // layout size, zoom excluded
         const vidW = currentPitchData?.video_resolution?.width || (video.videoWidth || 1920);
         const vidH = currentPitchData?.video_resolution?.height || (video.videoHeight || 1080);
         const videoRatio = vidW / vidH;
@@ -612,8 +615,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         interactiveZoneBox.style.left = `${screenX}px`;
         interactiveZoneBox.style.top = `${screenY}px`;
-        interactiveZoneBox.style.width = `${Math.max(28, screenW)}px`;
-        interactiveZoneBox.style.height = `${Math.max(28, screenH)}px`;
+        interactiveZoneBox.style.width = `${screenW}px`;
+        interactiveZoneBox.style.height = `${screenH}px`;
 
         // Update Coordinate displays
         const pctX = Math.round((strikeZone.cx / geom.vidW) * 100);
@@ -708,7 +711,11 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // 11. Calibration Mode Toggle (Non-Obtrusive)
+    let zoneBeforeEdit = null;  // what Cancel / Esc goes back to
+
     function setCalibrationMode(calibrating) {
+        if (calibrating && !isZoneCalibrating) zoneBeforeEdit = { zone: { ...strikeZone }, userSet: zoneUserSet, batterHeight };
+        if (!calibrating) setTaps(null);
         isZoneCalibrating = calibrating;
         if (isZoneCalibrating) {
             video.pause();
@@ -727,163 +734,161 @@ document.addEventListener('DOMContentLoaded', () => {
 
     videoZoneToggleBtn.addEventListener('click', () => setCalibrationMode(!isZoneCalibrating));
     calibrateZoneSidebarBtn.addEventListener('click', () => setCalibrationMode(!isZoneCalibrating));
-    dockCancelBtn.addEventListener('click', () => setCalibrationMode(false));
+    dockCancelBtn.addEventListener('click', cancelCalibration);
 
-    // 12. Direct Drag & 4-Corner Resize Handling
-    let activeAction = null;
-    let startMouseX = 0;
-    let startMouseY = 0;
-    let startZone = { cx: 0, cy: 0, w: 0, h: 0 };
-
-    interactiveZoneBox.addEventListener('mousedown', (e) => {
-        const handle = e.target.getAttribute('data-handle');
-        activeAction = handle || 'drag';
-        startMouseX = e.clientX;
-        startMouseY = e.clientY;
-        startZone = { ...strikeZone };
-        e.preventDefault();
-    });
-
-    window.addEventListener('mousemove', (e) => {
-        if (!activeAction) return;
-        const geom = getVideoRenderedGeometry();
-        const deltaVidX = ((e.clientX - startMouseX) * (geom.vidW / geom.renderW)) / (currentZoom || 1.0);
-        const deltaVidY = ((e.clientY - startMouseY) * (geom.vidH / geom.renderH)) / (currentZoom || 1.0);
-
-        zoneUserSet = true;
-        if (activeAction === 'drag') {
-            strikeZone.cx = Math.max(10, Math.min(geom.vidW - 10, startZone.cx + deltaVidX));
-            strikeZone.cy = Math.max(10, Math.min(geom.vidH - 10, startZone.cy + deltaVidY));
-        } else if (activeAction === 'se') {
-            strikeZone.w = Math.max(25, Math.min(geom.vidW, startZone.w + deltaVidX * 2));
-            strikeZone.h = Math.max(25, Math.min(geom.vidH, startZone.h + deltaVidY * 2));
-        } else if (activeAction === 'sw') {
-            strikeZone.w = Math.max(25, Math.min(geom.vidW, startZone.w - deltaVidX * 2));
-            strikeZone.h = Math.max(25, Math.min(geom.vidH, startZone.h + deltaVidY * 2));
-        } else if (activeAction === 'ne') {
-            strikeZone.w = Math.max(25, Math.min(geom.vidW, startZone.w + deltaVidX * 2));
-            strikeZone.h = Math.max(25, Math.min(geom.vidH, startZone.h - deltaVidY * 2));
-        } else if (activeAction === 'nw') {
-            strikeZone.w = Math.max(25, Math.min(geom.vidW, startZone.w - deltaVidX * 2));
-            strikeZone.h = Math.max(25, Math.min(geom.vidH, startZone.h - deltaVidY * 2));
-        }
-
+    function cancelCalibration() {
+        if (!isZoneCalibrating) return;
+        strikeZone = zoneBeforeEdit.zone;
+        zoneUserSet = zoneBeforeEdit.userSet;
+        dockBatterHeight.value = batterHeight = zoneBeforeEdit.batterHeight;
         syncInteractiveBox();
+        if (currentPitchData) showServerCall(currentPitchData);
+        setCalibrationMode(false);
+    }
+
+    function showServerCall(data) {
+        updateCallState(data.is_strike, data.pitch_detected ?? Boolean(data.trajectory?.length), data.zone_calibrated !== false);
+    }
+
+    // 12. Move / resize the zone. Pointer events cover mouse, touch and pen, and capture keeps a drag alive off the video
+    const MIN_ZONE_PX = 10;
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    let zoneDrag = null;  // {handle, x, y, start} while the pointer is down
+
+    function setZone(z, userSet = true) {
+        const { vidW, vidH } = getVideoRenderedGeometry();
+        const w = clamp(z.w, MIN_ZONE_PX, vidW);
+        const h = clamp(z.h, MIN_ZONE_PX, vidH);
+        strikeZone = { w, h, cx: clamp(z.cx, w / 2, vidW - w / 2), cy: clamp(z.cy, h / 2, vidH - h / 2) };
+        zoneUserSet = userSet;
+        syncInteractiveBox();
+    }
+
+    interactiveZoneBox.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        zoneDrag = { handle: e.target.dataset.handle || '', x: e.clientX, y: e.clientY, start: { ...strikeZone } };
+        interactiveZoneBox.setPointerCapture(e.pointerId);
+        document.activeElement?.blur();  // arrow keys nudge the zone from here on
+        e.preventDefault();
+        e.stopPropagation();  // or the video would pan underneath while zoomed
     });
 
-    window.addEventListener('mouseup', () => {
-        activeAction = null;
+    interactiveZoneBox.addEventListener('pointermove', (e) => {
+        if (!zoneDrag) return;
+        const { vidW, vidH, renderW, renderH } = getVideoRenderedGeometry();
+        const dx = (e.clientX - zoneDrag.x) * vidW / renderW / currentZoom;
+        const dy = (e.clientY - zoneDrag.y) * vidH / renderH / currentZoom;
+        const { handle, start: s } = zoneDrag;
+        if (!handle) {
+            setZone({ ...s, cx: s.cx + dx, cy: s.cy + dy });
+            return;
+        }
+        // a corner follows the pointer; the opposite corner stays where it is
+        let left = s.cx - s.w / 2, right = s.cx + s.w / 2, top = s.cy - s.h / 2, bottom = s.cy + s.h / 2;
+        if (handle.includes('w')) left = clamp(left + dx, 0, right - MIN_ZONE_PX);
+        else right = clamp(right + dx, left + MIN_ZONE_PX, vidW);
+        if (handle.includes('n')) top = clamp(top + dy, 0, bottom - MIN_ZONE_PX);
+        else bottom = clamp(bottom + dy, top + MIN_ZONE_PX, vidH);
+        setZone({ cx: (left + right) / 2, cy: (top + bottom) / 2, w: right - left, h: bottom - top });
     });
 
-    window.addEventListener('resize', syncInteractiveBox);
+    ['pointerup', 'pointercancel'].forEach(name => interactiveZoneBox.addEventListener(name, () => { zoneDrag = null; }));
 
-    // 13. Strike Zone Zoom & Close-Inspection Engine
+    // Batter height moves the zone's top and bottom (53.5% / 27% of height) above the same plate
+    let batterHeight = 72;
+    dockBatterHeight.addEventListener('change', () => {
+        const h = clamp(Number(dockBatterHeight.value) || 72, 36, 96);
+        const ppi = strikeZone.w / 17;
+        const plateY = strikeZone.cy + strikeZone.h / 2 + 0.27 * batterHeight * ppi;
+        const zoneH = 0.265 * h * ppi;
+        dockBatterHeight.value = batterHeight = h;
+        setZone({ ...strikeZone, h: zoneH, cy: plateY - 0.27 * h * ppi - zoneH / 2 }, zoneUserSet);
+    });
+
+    window.addEventListener('resize', () => { applyZoom(currentZoom, false); syncInteractiveBox(); drawTapMarkers(); });
+
+    // 13. Zoom & pan. The stage maps point p to pan + p * zoom, so any point can be held still while zooming
     let currentZoom = 1.0;
     let panX = 0;
     let panY = 0;
-    let isPanning = false;
-    let panStartX = 0;
-    let panStartY = 0;
-    let startPanX = 0;
-    let startPanY = 0;
+    let panStart = null;  // {x, y, panX, panY} while dragging the zoomed video
+    let pointerMoved = false;  // the last press was a drag, so the click it ends with is not a plate tap
 
-    function applyZoom(zoom, smooth = true) {
-        currentZoom = Math.max(1.0, Math.min(4.5, zoom));
+    function applyZoom(zoom, smooth = true, at = null) {
+        const w = videoStage.offsetWidth, h = videoStage.offsetHeight;
+        const next = zoom <= 1.01 ? 1 : Math.min(4.5, zoom);
+        const { x, y } = at || { x: w / 2, y: h / 2 };
+        panX = clamp(x - (x - panX) * next / currentZoom, w - w * next, 0);
+        panY = clamp(y - (y - panY) * next / currentZoom, h - h * next, 0);
+        currentZoom = next;
+        const zoomed = next > 1;
 
-        if (smooth) {
-            videoStage.style.transition = 'transform 0.25s cubic-bezier(0.16, 1, 0.3, 1)';
-        } else {
-            videoStage.style.transition = 'none';
-        }
-
-        if (currentZoom <= 1.01) {
-            currentZoom = 1.0;
-            panX = 0;
-            panY = 0;
-            videoStage.style.transformOrigin = 'center center';
-            videoStage.style.transform = 'scale(1) translate(0px, 0px)';
-            zoomControlDock.classList.add('hidden');
-            zoneZoomToggleBtn.classList.remove('bg-pitchcyan', 'text-black', 'font-bold');
-            zoneZoomToggleBtn.classList.add('text-slate-300');
-            videoDropZone.style.cursor = 'default';
-        } else {
-            // Center zoom transform origin directly on Strike Zone center
-            const geom = getVideoRenderedGeometry();
-            const szScreenX = geom.offsetX + (strikeZone.cx / geom.vidW) * geom.renderW;
-            const szScreenY = geom.offsetY + (strikeZone.cy / geom.vidH) * geom.renderH;
-
-            videoStage.style.transformOrigin = `${szScreenX}px ${szScreenY}px`;
-            videoStage.style.transform = `scale(${currentZoom}) translate(${panX}px, ${panY}px)`;
-
-            zoomControlDock.classList.remove('hidden');
-            zoomLevelDisplay.textContent = `${currentZoom.toFixed(1)}x`;
-            zoneZoomToggleBtn.classList.add('bg-pitchcyan', 'text-black', 'font-bold');
-            zoneZoomToggleBtn.classList.remove('text-slate-300');
-            videoDropZone.style.cursor = 'grab';
-        }
+        videoStage.style.transition = smooth ? 'transform 0.25s cubic-bezier(0.16, 1, 0.3, 1)' : 'none';
+        videoStage.style.transformOrigin = '0 0';
+        videoStage.style.transform = `translate(${panX}px, ${panY}px) scale(${next})`;
+        videoStage.style.setProperty('--zoom', next);  // zone border and handles keep their on-screen size
+        videoDropZone.style.touchAction = zoomed ? 'none' : '';
+        videoDropZone.style.cursor = zoomed ? 'grab' : 'default';
+        zoomControlDock.classList.toggle('hidden', !zoomed);
+        zoomLevelDisplay.textContent = `${next.toFixed(1)}x`;
+        ['bg-pitchcyan', 'text-black', 'font-bold'].forEach(c => zoneZoomToggleBtn.classList.toggle(c, zoomed));
+        zoneZoomToggleBtn.classList.toggle('text-slate-300', !zoomed);
     }
 
     function toggleZoneZoom() {
-        if (currentZoom > 1.05) {
-            applyZoom(1.0, true);
-        } else {
-            panX = 0;
-            panY = 0;
-            applyZoom(2.5, true);
+        if (currentZoom > 1) {
+            applyZoom(1);
+            return;
         }
+        const g = getVideoRenderedGeometry();
+        currentZoom = 2.5;  // centre the zone; applyZoom keeps the video covering the viewport
+        panX = videoStage.offsetWidth / 2 - (g.offsetX + strikeZone.cx / g.vidW * g.renderW) * currentZoom;
+        panY = videoStage.offsetHeight / 2 - (g.offsetY + strikeZone.cy / g.vidH * g.renderH) * currentZoom;
+        applyZoom(currentZoom);
     }
 
     if (zoneZoomToggleBtn) zoneZoomToggleBtn.addEventListener('click', toggleZoneZoom);
-    if (zoomInBtn) zoomInBtn.addEventListener('click', () => applyZoom(currentZoom + 0.5, true));
-    if (zoomOutBtn) zoomOutBtn.addEventListener('click', () => applyZoom(currentZoom - 0.5, true));
-    if (zoomResetBtn) zoomResetBtn.addEventListener('click', () => applyZoom(1.0, true));
+    if (zoomInBtn) zoomInBtn.addEventListener('click', () => applyZoom(currentZoom + 0.5));
+    if (zoomOutBtn) zoomOutBtn.addEventListener('click', () => applyZoom(currentZoom - 0.5));
+    if (zoomResetBtn) zoomResetBtn.addEventListener('click', () => applyZoom(1));
 
-    // Mouse Wheel Zoom
+    // Wheel zooms at the cursor while calibrating, zoomed in, or with Ctrl; otherwise the page scrolls as usual
     videoDropZone.addEventListener('wheel', (e) => {
+        const zoomIn = e.deltaY < 0;
+        if (!e.ctrlKey && currentZoom === 1 && !(isZoneCalibrating && zoomIn)) return;
         e.preventDefault();
-        const delta = e.deltaY < 0 ? 0.35 : -0.35;
-        applyZoom(currentZoom + delta, true);
+        const r = videoDropZone.getBoundingClientRect();
+        applyZoom(currentZoom * (zoomIn ? 1.15 : 1 / 1.15), false, { x: e.clientX - r.left, y: e.clientY - r.top });
     }, { passive: false });
 
-    // Double-click to toggle Zoom into Strike Zone
+    const onVideoControl = (e) => e.target.closest('button, input, label, #zoomControlDock, #zoneCalibrationDock, #trimDock');
+
     videoDropZone.addEventListener('dblclick', (e) => {
-        if (e.target.closest('button') || e.target.closest('.zone-anchor') || e.target.closest('#zoomControlDock')) return;
+        if (plateTaps !== null || onVideoControl(e) || e.target.closest('#interactiveZoneBox')) return;
         toggleZoneZoom();
     });
 
-    // Panning when zoomed in
-    videoDropZone.addEventListener('mousedown', (e) => {
-        if (e.target.classList.contains('zone-anchor') || e.target.closest('button') || e.target.closest('#zoomControlDock')) {
-            return;
-        }
-        if (currentZoom > 1.0) {
-            isPanning = true;
-            panStartX = e.clientX;
-            panStartY = e.clientY;
-            startPanX = panX;
-            startPanY = panY;
-            videoDropZone.style.cursor = 'grabbing';
-            videoStage.style.transition = 'none';
-        }
+    videoDropZone.addEventListener('pointerdown', (e) => {
+        pointerMoved = false;
+        if (currentZoom === 1 || e.button !== 0 || onVideoControl(e)) return;
+        panStart = { x: e.clientX, y: e.clientY, panX, panY };
+        videoDropZone.style.cursor = 'grabbing';
     });
 
-    window.addEventListener('mousemove', (e) => {
-        if (!isPanning) return;
-        const dx = (e.clientX - panStartX) / currentZoom;
-        const dy = (e.clientY - panStartY) / currentZoom;
-        panX = startPanX + dx;
-        panY = startPanY + dy;
+    window.addEventListener('pointermove', (e) => {
+        if (!panStart) return;
+        const dx = e.clientX - panStart.x, dy = e.clientY - panStart.y;
+        if (Math.hypot(dx, dy) > 4) pointerMoved = true;
+        if (!pointerMoved) return;
+        panX = panStart.panX + dx;
+        panY = panStart.panY + dy;
         applyZoom(currentZoom, false);
     });
 
-    window.addEventListener('mouseup', () => {
-        if (isPanning) {
-            isPanning = false;
-            if (currentZoom > 1.0) {
-                videoDropZone.style.cursor = 'grab';
-            }
-        }
-    });
+    ['pointerup', 'pointercancel'].forEach(name => window.addEventListener(name, () => {
+        if (panStart) videoDropZone.style.cursor = 'grab';
+        panStart = null;
+    }));
 
     // 13. HUD Visibility Toggle
     toggleHudBtn.addEventListener('click', () => {
@@ -930,11 +935,19 @@ document.addEventListener('DOMContentLoaded', () => {
         const fpsVal = data.fps || 30.0;
         const timeSec = (data.flight_time_ms / 1000.0);
         const distFt = getSelectedDistance();
+        const flightFt = data.effective_distance_ft || distFt;  // mound distance minus the release extension
+        const hwEl = document.getElementById('hardwareText');
+        if (hwEl && data.compute) hwEl.textContent = data.compute === 'this computer' ? 'Running on CPU' : data.compute;
 
         if (proofFramesCount) proofFramesCount.textContent = `${elapsedFrames} frames`;
         if (proofTimeStr) proofTimeStr.textContent = `${timeSec.toFixed(3)}s (${Math.round(data.flight_time_ms)} ms) [${elapsedFrames} frames @ ${fpsVal.toFixed(1)} fps]`;
-        if (proofDistStr) proofDistStr.textContent = `${distFt.toFixed(1)} ft (${(distFt * 0.3048).toFixed(1)} m)`;
-        if (proofFormulaStr) proofFormulaStr.textContent = `${distFt.toFixed(1)} ft / ${timeSec.toFixed(3)}s × 0.6818 = ${data.velocity_mph.toFixed(1)} MPH`;
+        if (proofDistStr) proofDistStr.textContent = `${flightFt.toFixed(1)} ft flight (${distFt.toFixed(1)} ft mound)`;
+        if (proofFormulaStr) {
+            const avgMph = flightFt / timeSec * 0.6818;
+            proofFormulaStr.textContent = !timeSec ? '—'
+                : data.measurement === '3d' ? `3D fit through plate + rubber = ${data.velocity_mph.toFixed(1)} MPH`
+                : `${flightFt.toFixed(1)} ft / ${timeSec.toFixed(3)}s × 0.6818 × ${(data.velocity_mph / avgMph).toFixed(2)} drag = ${data.velocity_mph.toFixed(1)} MPH`;
+        }
 
         // Kinematics Micro-Cards
         flightTimeVal.textContent = Math.round(data.flight_time_ms);
@@ -971,7 +984,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         // Call State
-        updateCallState(data.is_strike, pitchDetected, data.zone_calibrated !== false);
+        showServerCall(data);
         zoneUserSet = data.zone_calibrated === true;
 
         // Synchronize Strike Zone
@@ -982,8 +995,8 @@ document.addEventListener('DOMContentLoaded', () => {
             const h = data.strike_zone.y_max - data.strike_zone.y_min;
             strikeZone = { cx, cy, w, h };
             syncInteractiveBox();
-        } else if (interactiveZoneBox) {
-            interactiveZoneBox.classList.add('hidden');
+        } else {
+            setCalibrationMode(false);
         }
 
         // Switch video source to rendered result
@@ -1002,12 +1015,25 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // 15. Fast Re-Render (~1s) on Strike Zone or Visual Change
-    async function applyStrikeZoneChanges(extra = {}) {
+    let rerendering = false, rerenderAgain = false;
+
+    // FastAPI sends a string for our own errors and a list for validation errors
+    async function apiError(res, fallback) {
+        const { detail } = await res.json().catch(() => ({}));
+        return new Error(Array.isArray(detail) ? detail.map(d => d.msg || JSON.stringify(d)).join(', ') : detail || fallback);
+    }
+
+    async function applyStrikeZoneChanges() {
+        if (rerendering) {  // e.g. theme clicked mid-render: run once more with the latest settings
+            rerenderAgain = true;
+            return;
+        }
         if (!currentPitchData?.trajectory?.length) {
             alert('A verified pitch is required before calibrating the strike zone.');
             return;
         }
 
+        rerendering = true;
         loadingOverlay.classList.remove('hidden');
         loadingStatusText.textContent = 'Re-rendering Strike Zone & Streamline (~1s)...';
 
@@ -1027,14 +1053,14 @@ document.addEventListener('DOMContentLoaded', () => {
             } : null,
             graphic_style: activeGraphicStyle,
             ball_type: ballType,
-            perspective: activePerspective,
+            // 'auto' was resolved while tracking; 'normal' there would override the mode chosen now
+            perspective: activePerspective !== 'auto' || currentPitchData.perspective === 'normal' ? activePerspective : currentPitchData.perspective,
             pitch_number: currentPitchData.pitch_number || 1,
             trim_to_pitch: trimPitch,
             hud_style: hudStyle,
             mode: activeTrackingMode,
-            batter_height_in: Number(dockBatterHeight.value) || 72,
+            batter_height_in: batterHeight,
             ...(calibrationTaps || {}),
-            ...extra,
         };
 
         try {
@@ -1044,10 +1070,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 body: JSON.stringify(payload)
             });
 
-            if (!res.ok) {
-                const err = await res.json();
-                throw new Error(err.detail || 'Re-render failed');
-            }
+            if (!res.ok) throw await apiError(res, 'Re-render failed');
 
             const data = await res.json();
             updateTelemetry(data);
@@ -1055,7 +1078,12 @@ document.addEventListener('DOMContentLoaded', () => {
         } catch (err) {
             alert('Re-render error: ' + err.message);
         } finally {
+            rerendering = false;
             loadingOverlay.classList.add('hidden');
+        }
+        if (rerenderAgain) {
+            rerenderAgain = false;
+            applyStrikeZoneChanges();
         }
     }
 
@@ -1079,41 +1107,50 @@ document.addEventListener('DOMContentLoaded', () => {
         return (x >= 0 && x <= vidW && y >= 0 && y <= vidH) ? [x, y] : null;
     }
 
-    function finishTaps() {
-        const t = plateTaps;
-        plateTaps = null;
-        dockTapPlateBtn.textContent = 'Tap plate';
+    function drawTapMarkers() {
+        videoStage.querySelectorAll('.tap-marker').forEach(m => m.remove());
+        const g = getVideoRenderedGeometry();
+        (plateTaps || []).forEach(([x, y]) => {
+            const m = document.createElement('div');
+            m.className = 'tap-marker';
+            m.style.left = `${g.offsetX + x / g.vidW * g.renderW}px`;
+            m.style.top = `${g.offsetY + y / g.vidH * g.renderH}px`;
+            videoStage.appendChild(m);
+        });
+    }
+
+    // null ends tapping. While tapping, the zone box is hidden (it covers the plate) and each tap leaves a mark
+    function setTaps(taps) {
+        plateTaps = taps;
+        videoDropZone.classList.toggle('is-tapping', taps !== null);
+        dockTapPlateBtn.textContent = taps === null ? 'Tap plate' : TAP_STEPS[taps.length];
+        drawTapMarkers();
+    }
+
+    function finishTaps(t) {
+        setTaps(null);
         calibrationTaps = { plate_corners: t.slice(0, 2), ...(t.length === 4 ? { rubber_corners: t.slice(2, 4) } : {}) };
         zoneUserSet = false;  // the fresh plate taps define the zone (a hand-dragged box would win otherwise)
         applyStrikeZoneChanges();
     }
 
-    dockCancelBtn.addEventListener('click', () => {
-        plateTaps = null;
-        dockTapPlateBtn.textContent = 'Tap plate';
-    });
-
     dockTapPlateBtn.addEventListener('click', () => {
-        if (plateTaps !== null && plateTaps.length >= 2) {  // during the rubber taps: skip them (zone only, no 3D)
-            plateTaps = plateTaps.slice(0, 2);
-            finishTaps();
+        if (plateTaps?.length >= 2) {  // during the rubber taps: skip them (zone only, no 3D)
+            finishTaps(plateTaps.slice(0, 2));
             return;
         }
         video.pause();
-        plateTaps = [];
-        dockTapPlateBtn.textContent = TAP_STEPS[0];
+        setTaps([]);
     });
 
     videoDropZone.addEventListener('click', (e) => {
-        if (plateTaps === null || e.target.closest('button') || e.target.closest('#zoneCalibrationDock')) return;
+        if (plateTaps === null || pointerMoved || onVideoControl(e)) return;
         const pt = clientToVideoPx(e);
-        if (!pt) return;
-        plateTaps.push(pt);
-        if (plateTaps.length < 4) {
-            dockTapPlateBtn.textContent = TAP_STEPS[plateTaps.length];
-            return;
-        }
-        finishTaps();
+        const last = plateTaps[plateTaps.length - 1];
+        if (!pt || (last && Math.hypot(pt[0] - last[0], pt[1] - last[1]) < 3)) return;  // outside, or a double click
+        const taps = [...plateTaps, pt];
+        if (taps.length === 4) finishTaps(taps);
+        else setTaps(taps);
     });
 
     // 16. Upload & Process Video Workflow
@@ -1124,7 +1161,7 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('loadingProgress').classList.remove('hidden');
         const t0 = performance.now();
         let pct = 0;
-        const fmt = (s) => s >= 60 ? `${Math.floor(s / 60)}m ${String(Math.round(s % 60)).padStart(2, '0')}s` : `${s.toFixed(1)}s`;
+        const fmt = (s) => s >= 60 ? `${Math.floor(s / 60)}m ${String(Math.floor(s % 60)).padStart(2, '0')}s` : `${s.toFixed(1)}s`;
         const tick = setInterval(() => {
             const elapsed = (performance.now() - t0) / 1000;
             const eta = pct >= 5 && pct < 100 ? ` · ~${fmt(elapsed * (100 - pct) / pct)} left` : '';
@@ -1149,7 +1186,10 @@ document.addEventListener('DOMContentLoaded', () => {
         };
     }
 
-    async function uploadAndProcessVideo(file, pitchWindow = null) {
+    let pitchCount = 0;
+
+    // Resolves to true once the clip has been processed
+    async function uploadAndProcessVideo(file, pitchWindow = null, zone = null) {
         loadingOverlay.classList.remove('hidden');
         loadingStatusText.textContent = 'Uploading...';
         const jobId = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -1160,7 +1200,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const safeName = `pitch_upload.${ext || 'mp4'}`;
         formData.append('file', file, safeName);
         formData.append('distance_ft', getSelectedDistance());
-        formData.append('pitch_number', 1);
+        formData.append('pitch_number', pitchCount + 1);
         formData.append('graphic_style', activeGraphicStyle);
         formData.append('ball_type', ballTypeSelect?.value || 'auto');
         formData.append('perspective', activePerspective);
@@ -1173,26 +1213,25 @@ document.addEventListener('DOMContentLoaded', () => {
             formData.append('end_s', pitchWindow.end);
         }
 
+        if (zone) formData.append('custom_strike_zone', JSON.stringify(zone));
+
         try {
             const response = await fetch('/api/process', {
                 method: 'POST',
                 body: formData
             });
 
-            if (!response.ok) {
-                const err = await response.json().catch(() => ({}));
-                const msg = typeof err.detail === 'string'
-                    ? err.detail
-                    : (Array.isArray(err.detail) ? err.detail.map(d => d.msg || JSON.stringify(d)).join(', ') : 'Video processing failed');
-                throw new Error(msg);
-            }
+            if (!response.ok) throw await apiError(response, 'Video processing failed');
 
             const data = await response.json();
+            pitchCount++;
             updateTelemetry(data);
             const took = document.getElementById('processingTimeVal');
             if (took && data.processing_time_s != null) took.textContent = `Processed in ${data.processing_time_s.toFixed(1)}s on ${data.compute || 'this computer'}`;
+            return true;
         } catch (error) {
             alert(`Error: ${error.message}`);
+            return false;
         } finally {
             stopProgress();
             loadingOverlay.classList.add('hidden');
@@ -1203,9 +1242,25 @@ document.addEventListener('DOMContentLoaded', () => {
     // Tracking cost scales with frames searched, so a 1.5s window on a 5s clip is ~3x faster.
     const trimDock = document.getElementById('trimDock');
     let pendingClip = null;  // {file, url, start, end}
+    let keptZone = null;  // last calibrated zone as fractions of the frame, for the next clip from the same camera
+    const keepZoneLabel = document.getElementById('keepZoneLabel');
+    const keepZoneCheckbox = document.getElementById('keepZoneCheckbox');
 
     function stageClip(file) {
+        if (!loadingOverlay.classList.contains('hidden')) {
+            alert('Please wait for the current clip to finish.');
+            return;
+        }
         switchView('studio');
+        setCalibrationMode(false);
+        applyZoom(1, false);
+        if (currentPitchData && zoneUserSet) {
+            const { width, height } = currentPitchData.video_resolution;
+            keptZone = { cx: strikeZone.cx / width, cy: strikeZone.cy / height, w: strikeZone.w / width, h: strikeZone.h / height, ratio: width / height };
+        }
+        currentPitchData = null;  // the last pitch's size, frame rate and zone don't apply to this clip
+        zoneUserSet = false;
+        keepZoneLabel.classList.add('hidden');  // offered again once the new clip's shape is known to match
         if (pendingClip) URL.revokeObjectURL(pendingClip.url);
         pendingClip = { file, url: URL.createObjectURL(file), start: 0, end: null };
         calibrationTaps = null;  // taps belong to the previous clip's camera
@@ -1221,15 +1276,28 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!pendingClip) return;
         const clip = pendingClip;
         const end = clip.end ?? video.duration;
+        if (!Number.isFinite(end)) useWindow = false;  // the browser can't preview this format; the server still can
+        const z = keepZoneCheckbox.checked && !keepZoneLabel.classList.contains('hidden') ? keptZone : null;
+        const zone = z && {  // /api/process works in source pixels
+            x_min: (z.cx - z.w / 2) * video.videoWidth, x_max: (z.cx + z.w / 2) * video.videoWidth,
+            y_min: (z.cy - z.h / 2) * video.videoHeight, y_max: (z.cy + z.h / 2) * video.videoHeight,
+        };
         if (useWindow && !(end > clip.start)) {
             alert('Set the end after the start.');
             return;
         }
         trimDock.classList.add('hidden');
         pendingClip = null;
-        uploadAndProcessVideo(clip.file, useWindow ? { start: clip.start, end } : null)
-            .finally(() => URL.revokeObjectURL(clip.url));
+        uploadAndProcessVideo(clip.file, useWindow ? { start: clip.start, end } : null, zone).then(ok => {
+            URL.revokeObjectURL(clip.url);
+            if (!ok) stageClip(clip.file);  // failed: ready to try again without choosing the file again
+        });
     }
+
+    video.addEventListener('loadedmetadata', () => {
+        const sameShape = keptZone && Math.abs(video.videoWidth / video.videoHeight / keptZone.ratio - 1) < 0.01;
+        keepZoneLabel.classList.toggle('hidden', !(pendingClip && sameShape));
+    });
 
     document.getElementById('trimStartBtn').addEventListener('click', () => {
         if (!pendingClip) return;
@@ -1281,6 +1349,9 @@ document.addEventListener('DOMContentLoaded', () => {
             const response = await fetch('/api/sample');
             if (!response.ok) throw new Error('Failed to load sample pitch');
             const data = await response.json();
+            calibrationTaps = null;  // taps belong to the previous clip's camera
+            pendingClip = null;
+            trimDock.classList.add('hidden');
             updateTelemetry(data);
         } catch (err) {
             alert('Could not load demo pitch: ' + err.message);
@@ -1292,9 +1363,16 @@ document.addEventListener('DOMContentLoaded', () => {
     // 19. Keyboard Shortcuts
     window.addEventListener('keydown', (e) => {
         // Ignore if user is typing in an input
-        if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+        if ((e.target.tagName === 'INPUT' && e.target.type !== 'range') || e.target.tagName === 'SELECT') return;
+        if (e.ctrlKey || e.metaKey || e.altKey) return;  // Ctrl+Z, Ctrl+X, Alt+Left belong to the browser
+        if (e.code !== 'Escape' && studioView.classList.contains('hidden')) return;
 
-        if (e.code === 'Space') {
+        const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.code];
+        if (arrow && isZoneCalibrating && plateTaps === null) {
+            e.preventDefault();
+            const step = e.shiftKey ? 10 : 1;
+            setZone({ ...strikeZone, cx: strikeZone.cx + arrow[0] * step, cy: strikeZone.cy + arrow[1] * step });
+        } else if (e.code === 'Space') {
             e.preventDefault();
             playPauseBtn.click();
         } else if (e.code === 'ArrowLeft') {
@@ -1313,9 +1391,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (currentZoom > 1.0) {
                 applyZoom(1.0, true);
             }
-            if (isZoneCalibrating) {
-                setCalibrationMode(false);
-            }
+            cancelCalibration();
             helpModal.classList.add('hidden');
         }
     });
@@ -1785,21 +1861,22 @@ document.addEventListener('DOMContentLoaded', () => {
         let batterKs = 0;
         let batterBBs = 0;
 
-        const log = (state && state.log) || [];
+        // the pitcher on the mound and the side at bat, not both teams mixed
+        const log = ((state && state.log) || []).filter(ev => ev.top === state.top);
         for (let i = 0; i < log.length; i++) {
             const ev = log[i];
             const k = ev.kind;
             if (k === 'ball') {
                 pitches++;
                 balls++;
-                if (ev.balls === 3) {
+                if (ev.balls === 4) {
                     walks++;
                     batterBBs++;
                 }
             } else if (k === 'strike') {
                 pitches++;
                 strikes++;
-                if (ev.strikes === 2) {
+                if (ev.strikes === 3) {
                     strikeouts++;
                     abs++;
                     batterKs++;
@@ -1808,9 +1885,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 pitches++;
                 strikes++;
             } else if (k === 'hbp') {
-                pitches++;
-                walks++;
-                batterBBs++;
+                pitches++;  // on base, but not a walk
             } else if (k === 'in_play') {
                 pitches++;
                 strikes++;
@@ -1902,7 +1977,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const badge = document.createElement('span');
             const k = ev.kind;
             if (k === 'strike') {
-                if (ev.strikes === 2) {
+                if (ev.strikes === 3) {
                     badge.className = 'px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-400 border border-rose-500/40 text-[10px] font-mono font-bold';
                     badge.textContent = 'STRIKEOUT (K)';
                 } else {
@@ -1910,7 +1985,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     badge.textContent = 'STRIKE';
                 }
             } else if (k === 'ball') {
-                if (ev.balls === 3) {
+                if (ev.balls === 4) {
                     badge.className = 'px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[10px] font-mono font-bold';
                     badge.textContent = 'WALK (BB)';
                 } else {
@@ -2093,61 +2168,26 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // Confirm bar actions
-    if (scoreConfirmAdd) {
-        scoreConfirmAdd.addEventListener('click', async () => {
-            if (!scorePendingPitch || !scoreCurrentGameId) return;
-            const payload = {
-                kind: scorePendingPitch.call.toLowerCase(),
-                source: "abs"
-            };
-            if (scorePendingPitch.mph !== null) payload.mph = scorePendingPitch.mph;
-            scoreLastAddedVideoId = scorePendingPitch.video_id;
+    // Confirm bar actions: the pitch counts as added only once the server accepted it, so a failed call can be retried
+    async function scoreAddPending(kind, source) {
+        const pending = scorePendingPitch;
+        if (!pending || !scoreCurrentGameId) return;
+        const payload = { kind, source };
+        if (pending.mph !== null) payload.mph = pending.mph;
+        scorePendingPitch = null;  // a double click must not add it twice
+        try {
+            await scoreCall(`/api/games/${scoreCurrentGameId}/pitch`, payload);
+            scoreLastAddedVideoId = pending.video_id;
             if (scoreConfirm) scoreConfirm.classList.add('hidden');
-            try {
-                await scoreCall(`/api/games/${scoreCurrentGameId}/pitch`, payload);
-            } catch (e) {}
-        });
+        } catch (e) {
+            scorePendingPitch = pending;
+        }
     }
 
-    if (scoreConfirmFoul) {
-        scoreConfirmFoul.addEventListener('click', async () => {
-            if (!scorePendingPitch || !scoreCurrentGameId) return;
-            const payload = { kind: "foul", source: "manual" };
-            if (scorePendingPitch.mph !== null) payload.mph = scorePendingPitch.mph;
-            scoreLastAddedVideoId = scorePendingPitch.video_id;
-            if (scoreConfirm) scoreConfirm.classList.add('hidden');
-            try {
-                await scoreCall(`/api/games/${scoreCurrentGameId}/pitch`, payload);
-            } catch (e) {}
-        });
-    }
-
-    if (scoreConfirmInPlay) {
-        scoreConfirmInPlay.addEventListener('click', async () => {
-            if (!scorePendingPitch || !scoreCurrentGameId) return;
-            const payload = { kind: "in_play", source: "manual" };
-            if (scorePendingPitch.mph !== null) payload.mph = scorePendingPitch.mph;
-            scoreLastAddedVideoId = scorePendingPitch.video_id;
-            if (scoreConfirm) scoreConfirm.classList.add('hidden');
-            try {
-                await scoreCall(`/api/games/${scoreCurrentGameId}/pitch`, payload);
-            } catch (e) {}
-        });
-    }
-
-    if (scoreConfirmHbp) {
-        scoreConfirmHbp.addEventListener('click', async () => {
-            if (!scorePendingPitch || !scoreCurrentGameId) return;
-            const payload = { kind: "hbp", source: "manual" };
-            if (scorePendingPitch.mph !== null) payload.mph = scorePendingPitch.mph;
-            scoreLastAddedVideoId = scorePendingPitch.video_id;
-            if (scoreConfirm) scoreConfirm.classList.add('hidden');
-            try {
-                await scoreCall(`/api/games/${scoreCurrentGameId}/pitch`, payload);
-            } catch (e) {}
-        });
-    }
+    if (scoreConfirmAdd) scoreConfirmAdd.addEventListener('click', () => scoreAddPending(scorePendingPitch?.call.toLowerCase(), 'abs'));
+    if (scoreConfirmFoul) scoreConfirmFoul.addEventListener('click', () => scoreAddPending('foul', 'manual'));
+    if (scoreConfirmInPlay) scoreConfirmInPlay.addEventListener('click', () => scoreAddPending('in_play', 'manual'));
+    if (scoreConfirmHbp) scoreConfirmHbp.addEventListener('click', () => scoreAddPending('hbp', 'manual'));
 
     if (scoreConfirmSkip) {
         scoreConfirmSkip.addEventListener('click', () => {
@@ -2226,6 +2266,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!scoreCurrentGameId) return;
             try {
                 await scoreCall(`/api/games/${scoreCurrentGameId}/undo`, {});
+                scoreLastAddedVideoId = null;  // the undone pitch may be offered again
             } catch (e) {}
         });
     }
@@ -2242,9 +2283,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (savedId) {
             scoreCurrentGameId = savedId;
             scoreCall(`/api/games/${savedId}`).catch(() => {
-                scoreSetStoredId(null);
-                scoreCurrentGameId = null;
-                scoreRender(null);
+                if (!scoreGetStoredId()) return;  // 404: scoreCall already forgot the game
+                scoreShowError('Could not load your saved game. Reload the page once the server is running.');
             });
         } else {
             scoreRender(null);
