@@ -4,9 +4,13 @@
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)]()
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.110%2B-009688.svg)]()
 [![PyTorch](https://img.shields.io/badge/PyTorch-CUDA%20%2F%20CPU-EE4C2C.svg)]()
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
 
-VeloPath is an end-to-end computer vision engine and web platform that analyzes baseball and softball pitch videos. It accurately detects the airborne ball, calculates real-time release velocity and flight kinematics, reconstructs smooth Statcast 3D trajectory streamlines, and evaluates Automated Ball-Strike (ABS) strike zone calls.
+VeloPath is an end-to-end computer vision engine and web platform that analyzes baseball, softball, and cricket pitch videos. It detects the airborne ball, calculates release velocity and flight kinematics with air drag, renders broadcast-style trajectory streamlines, and evaluates Automated Ball-Strike (ABS) strike zone calls.
+
+<p align="center">
+  <img src="docs/demo.gif" alt="VeloPath tracking a live outdoor pitch with a cyan Statcast 3D trajectory arc" width="680">
+</p>
 
 ---
 
@@ -155,4 +159,4 @@ python -m pytest tests/ -v
 
 ## 📄 License
 
-Distributed under the **MIT License**. See [LICENSE](LICENSE) for more information.
+Distributed under the **MIT License**.
